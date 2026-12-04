@@ -179,12 +179,14 @@ export default class App extends PureComponent<Props, State> {
       </TerminalSizeContext.Provider>;
   }
   override componentDidMount() {
+    this.internal_eventEmitter.on('request-suspend', this.handleSuspendRequest);
     // In accessibility mode, keep the native cursor visible for screen magnifiers and other tools
     if (this.props.stdout.isTTY && !isEnvTruthy(process.env.CLAUDE_CODE_ACCESSIBILITY)) {
       this.props.stdout.write(HIDE_CURSOR);
     }
   }
   override componentWillUnmount() {
+    this.internal_eventEmitter.off('request-suspend', this.handleSuspendRequest);
     if (this.props.stdout.isTTY) {
       this.props.stdout.write(SHOW_CURSOR);
     }
@@ -372,9 +374,7 @@ export default class App extends PureComponent<Props, State> {
       this.handleExit();
     }
 
-    // Note: Ctrl+Z (suspend) is now handled in processKeysInBatch using the
-    // parsed key to support both raw (\x1a) and CSI u format from Kitty
-    // keyboard protocol terminals (Ghostty, iTerm2, kitty, WezTerm)
+    // Note: Ctrl+Z no longer suspends (see processKeysInBatch); it reaches the prompt as undo.
   };
   handleExit = (error?: Error): void => {
     if (this.isRawModeSupported()) {
@@ -386,6 +386,10 @@ export default class App extends PureComponent<Props, State> {
     // setTerminalFocused notifies subscribers: TerminalFocusProvider (context)
     // and Clock (interval speed) — no App setState needed.
     setTerminalFocused(isFocused);
+  };
+  // Explicit suspend request (chat:suspend, ctrl+x ctrl+z).
+  handleSuspendRequest = (): void => {
+    if (SUPPORTS_SUSPEND) this.handleSuspend();
   };
   handleSuspend = (): void => {
     if (!this.isRawModeSupported()) {
@@ -496,12 +500,10 @@ function processKeysInBatch(app: App, items: ParsedInput[], _unused1: undefined,
       setTerminalFocused(true);
     }
 
-    // Handle Ctrl+Z (suspend) using parsed key to support both raw (\x1a) and
-    // CSI u format (\x1b[122;5u) from Kitty keyboard protocol terminals
-    if (item.name === 'z' && item.ctrl && SUPPORTS_SUSPEND) {
-      app.handleSuspend();
-      continue;
-    }
+    // EmberHarness: Ctrl+Z is NOT handled here. It used to call handleSuspend() (SIGSTOP on
+    // ourselves), which froze the session and cut every background agent. It now flows on as an
+    // ordinary key (raw \x1a or CSI u) and the prompt maps it to chat:undo. Suspending is the
+    // explicit chat:suspend action (ctrl+x ctrl+z), which emits 'request-suspend' (see below).
     app.handleInput(sequence);
     const event = new InputEvent(item);
     app.internal_eventEmitter.emit('input', event);

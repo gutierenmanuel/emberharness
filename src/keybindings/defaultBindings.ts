@@ -86,11 +86,22 @@ export const DEFAULT_BINDINGS: KeybindingBlock[] = [
       up: 'history:previous',
       down: 'history:next',
       // Editing shortcuts (defined here, migration in progress)
-      // Undo has two bindings to support different terminal behaviors:
+      // Undo has several bindings to support different terminal behaviors:
       // - ctrl+_ for legacy terminals (send \x1f control char)
       // - ctrl+shift+- for Kitty protocol (sends physical key with modifiers)
+      // - ctrl+z (EmberHarness): undo the prompt text. It never suspends the process:
+      //   the terminal's SIGTSTP is ignored and raw mode delivers \x1a as a plain key.
+      //   Listed last because the help menu shows the last binding of an action.
       'ctrl+_': 'chat:undo',
       'ctrl+shift+-': 'chat:undo',
+      'ctrl+z': 'chat:undo',
+      // EmberHarness: redo. ctrl+shift+z needs the kitty keyboard protocol (a legacy terminal
+      // sends the same \x1a for both); the chord works everywhere. ctrl+y stays readline's yank.
+      'ctrl+x ctrl+y': 'chat:redo',
+      'ctrl+shift+z': 'chat:redo',
+      // EmberHarness: the old ctrl+z behaviour (freeze the process, cutting every background
+      // agent) now needs an explicit chord.
+      'ctrl+x ctrl+z': 'chat:suspend',
       // ctrl+x ctrl+e is the readline-native edit-and-execute-command binding.
       'ctrl+x ctrl+e': 'chat:externalEditor',
       'ctrl+g': 'chat:externalEditor',

@@ -267,7 +267,7 @@ export function PromptInputHelpMenu(props) {
   }
   let t37;
   if ($[65] !== dimColor) {
-    t37 = getPlatform() !== "windows" && <Box><Text dimColor={dimColor}>ctrl + z to suspend</Text></Box>;
+    t37 = getPlatform() !== "windows" && <Box><Text dimColor={dimColor}>ctrl + x ctrl + z to suspend</Text></Box>;
     $[65] = dimColor;
     $[66] = t37;
   } else {

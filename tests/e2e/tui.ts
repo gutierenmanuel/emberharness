@@ -6,6 +6,8 @@
 import { CLI, stripAnsi } from './harness.js'
 
 export type Tui = {
+  /** PID del proceso `script` que hospeda el pseudo-terminal (el CLI es su descendiente). */
+  pid: number
   /** Everything printed so far (ANSI stripped). */
   text: () => string
   /** Types `s` followed by Enter. */
@@ -37,6 +39,7 @@ export function startTui(env: Record<string, string | undefined>, cwd: string, c
   const text = () => stripAnsi(buf)
   const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
   return {
+    pid: proc.pid,
     text,
     type: s => {
       proc.stdin.write(s)

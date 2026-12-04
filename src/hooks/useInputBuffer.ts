@@ -1,132 +1,120 @@
 import { useCallback, useRef, useState } from 'react'
 import type { PastedContent } from '../utils/config.js'
+import {
+  canRedo as stackCanRedo,
+  canUndo as stackCanUndo,
+  emptyUndoStack,
+  recordEdit,
+  redoStep,
+  undoStep,
+  type UndoEntry,
+  type UndoStack,
+} from '../utils/undoStack.js'
 
-export type BufferEntry = {
-  text: string
-  cursorOffset: number
-  pastedContents: Record<number, PastedContent>
-  timestamp: number
-}
+type Pasted = Record<number, PastedContent>
+
+export type BufferEntry = UndoEntry<Pasted>
 
 export type UseInputBufferProps = {
+  /** Tope de pasos que se pueden deshacer. */
   maxBufferSize: number
+  /** Pausa (ms) que cierra un grupo de edición. */
   debounceMs: number
 }
 
 export type UseInputBufferResult = {
+  /**
+   * Guarda el estado actual ANTES de cambiarlo. Con `nextText` (el texto
+   * resultante) las pulsaciones seguidas se agrupan; sin él la edición es
+   * discreta y abre un paso propio.
+   */
   pushToBuffer: (
     text: string,
     cursorOffset: number,
-    pastedContents?: Record<number, PastedContent>,
+    pastedContents?: Pasted,
+    nextText?: string,
   ) => void
-  undo: () => BufferEntry | undefined
+  /** Devuelve el estado anterior (o undefined si no hay nada que deshacer). */
+  undo: (current: BufferEntry) => BufferEntry | undefined
+  /** Devuelve el estado deshecho (o undefined si no hay nada que rehacer). */
+  redo: (current: BufferEntry) => BufferEntry | undefined
   canUndo: boolean
+  canRedo: boolean
   clearBuffer: () => void
 }
 
+/**
+ * Historial de deshacer/rehacer del prompt. La pila vive en un ref (los manejadores
+ * de teclas la leen siempre fresca, sin cierres obsoletos) y un contador de versión
+ * fuerza el render cuando cambia canUndo/canRedo.
+ */
 export function useInputBuffer({
   maxBufferSize,
   debounceMs,
 }: UseInputBufferProps): UseInputBufferResult {
-  const [buffer, setBuffer] = useState<BufferEntry[]>([])
-  const [currentIndex, setCurrentIndex] = useState(-1)
-  const lastPushTime = useRef<number>(0)
-  const pendingPush = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const stackRef = useRef<UndoStack<Pasted>>(emptyUndoStack<Pasted>())
+  const [, setVersion] = useState(0)
+
+  const commit = useCallback((next: UndoStack<Pasted>) => {
+    const prev = stackRef.current
+    stackRef.current = next
+    if (
+      stackCanUndo(prev) !== stackCanUndo(next) ||
+      stackCanRedo(prev) !== stackCanRedo(next)
+    ) {
+      setVersion(v => v + 1)
+    }
+  }, [])
 
   const pushToBuffer = useCallback(
     (
       text: string,
       cursorOffset: number,
-      pastedContents: Record<number, PastedContent> = {},
+      pastedContents: Pasted = {},
+      nextText?: string,
     ) => {
-      const now = Date.now()
-
-      // Clear any pending push
-      if (pendingPush.current) {
-        clearTimeout(pendingPush.current)
-        pendingPush.current = null
-      }
-
-      // Debounce rapid changes
-      if (now - lastPushTime.current < debounceMs) {
-        pendingPush.current = setTimeout(
-          pushToBuffer,
-          debounceMs,
-          text,
-          cursorOffset,
-          pastedContents,
-        )
-        return
-      }
-
-      lastPushTime.current = now
-
-      setBuffer(prevBuffer => {
-        // If we're not at the end of the buffer, truncate everything after current position
-        const newBuffer =
-          currentIndex >= 0 ? prevBuffer.slice(0, currentIndex + 1) : prevBuffer
-
-        // Don't add if it's the same as the last entry
-        const lastEntry = newBuffer[newBuffer.length - 1]
-        if (lastEntry && lastEntry.text === text) {
-          return newBuffer
-        }
-
-        // Add new entry
-        const updatedBuffer = [
-          ...newBuffer,
-          { text, cursorOffset, pastedContents, timestamp: now },
-        ]
-
-        // Limit buffer size
-        if (updatedBuffer.length > maxBufferSize) {
-          return updatedBuffer.slice(-maxBufferSize)
-        }
-
-        return updatedBuffer
-      })
-
-      // Update current index to point to the new entry
-      setCurrentIndex(prev => {
-        const newIndex = prev >= 0 ? prev + 1 : buffer.length
-        return Math.min(newIndex, maxBufferSize - 1)
-      })
+      commit(
+        recordEdit(
+          stackRef.current,
+          { text, cursorOffset, pastedContents },
+          nextText,
+          Date.now(),
+          { maxSteps: maxBufferSize, pauseMs: debounceMs },
+        ),
+      )
     },
-    [debounceMs, maxBufferSize, currentIndex, buffer.length],
+    [commit, maxBufferSize, debounceMs],
   )
 
-  const undo = useCallback((): BufferEntry | undefined => {
-    if (currentIndex < 0 || buffer.length === 0) {
-      return undefined
-    }
+  const undo = useCallback(
+    (current: BufferEntry): BufferEntry | undefined => {
+      const r = undoStep(stackRef.current, current)
+      commit(r.stack)
+      return r.entry
+    },
+    [commit],
+  )
 
-    const targetIndex = Math.max(0, currentIndex - 1)
-    const entry = buffer[targetIndex]
-
-    if (entry) {
-      setCurrentIndex(targetIndex)
-      return entry
-    }
-
-    return undefined
-  }, [buffer, currentIndex])
+  const redo = useCallback(
+    (current: BufferEntry): BufferEntry | undefined => {
+      const r = redoStep(stackRef.current, current)
+      commit(r.stack)
+      return r.entry
+    },
+    [commit],
+  )
 
   const clearBuffer = useCallback(() => {
-    setBuffer([])
-    setCurrentIndex(-1)
-    lastPushTime.current = 0
-    if (pendingPush.current) {
-      clearTimeout(pendingPush.current)
-      pendingPush.current = null
-    }
-  }, [lastPushTime, pendingPush])
+    commit(emptyUndoStack<Pasted>())
+  }, [commit])
 
-  const canUndo = currentIndex > 0 && buffer.length > 1
-
+  const stack = stackRef.current
   return {
     pushToBuffer,
     undo,
-    canUndo,
+    redo,
+    canUndo: stackCanUndo(stack),
+    canRedo: stackCanRedo(stack),
     clearBuffer,
   }
 }
