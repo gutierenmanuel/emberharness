@@ -8,7 +8,7 @@ archivos, los números se desplazan, así que busca el símbolo con `grep -n`.
 ## 0. Preparación
 
 ```bash
-export PATH="$HOME/.local/bun-npm/node_modules/.bin:$PATH"   # bun >= 1.3.11 (package.json:13)
+export PATH="$HOME/.bun/bin:$PATH"   # bun >= 1.4: con bun 1.3.x el ./cli se cuelga al arrancar la TUI (ver install.sh)
 bun install
 bun run build          # genera ./cli (package.json:16, scripts/build.ts)
 fnharness --list            # lista los presets de proveedor
@@ -200,7 +200,7 @@ Probar sin tocar un modelo real: el test `createOpenAICompatFetch (against a fak
 ## 6. Ciclo de trabajo
 
 ```bash
-export PATH="$HOME/.local/bun-npm/node_modules/.bin:$PATH"
+export PATH="$HOME/.bun/bin:$PATH"   # bun 1.4+ (bun 1.3.x compila un ./cli que se cuelga)
 # 1. editar
 # 2. compilar (unos 15 s; escribe ./cli)
 bun run build

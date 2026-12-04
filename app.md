@@ -13,10 +13,10 @@ dir_path: "apps/fnharness"
 repo_url: "https://gitea-dgg044oo04woo4ggcsws4gk0.organic-machine.com/dataforge/emberharness"
 e2e_checks:
   - id: unit
-    cmd: "cd apps/fnharness && PATH=$HOME/.local/bun-npm/node_modules/.bin:$PATH bun test src scripts"
+    cmd: "cd apps/fnharness && PATH=$HOME/.bun/bin:$PATH bun test src scripts"
     timeout_s: 120
   - id: e2e
-    cmd: "cd apps/fnharness && PATH=$HOME/.local/bun-npm/node_modules/.bin:$PATH bun run test:e2e"
+    cmd: "cd apps/fnharness && PATH=$HOME/.bun/bin:$PATH bun run test:e2e"
     timeout_s: 400
   - id: accounts
     cmd: "apps/fnharness/bin/emberh --accounts"
@@ -69,7 +69,7 @@ Un perfil agrupa system prompt, herramientas y contexto (CLAUDE.md, memoria, hoo
 - `statusline.sh`: statusbar propio (copia adaptada del de Claude Code; sin sidecars de agentsadmin; muestra `[cuenta]`).
 - `docs/COMMANDS.md` y `docs/EDITING.md`: catálogo de comandos y guía para modificar el sistema.
 
-Build: `PATH=$HOME/.local/bun-npm/node_modules/.bin:$PATH bun run build` (genera `./cli`, ignorado por git).
+Build: `PATH=$HOME/.bun/bin:$PATH bun run build` (genera `./cli`, ignorado por git).
 
 ## Tests
 

@@ -4215,7 +4215,7 @@ export function REPL({
   useEffect(() => {
     const handleSuspend = () => {
       // Print suspension instructions
-      process.stdout.write(`\nClaude Code has been suspended. Run \`fg\` to bring Claude Code back.\nNote: ctrl + z now suspends Claude Code, ctrl + _ undoes input.\n`);
+      process.stdout.write(`\nEmberHarness has been suspended (ctrl+x ctrl+z). Run \`fg\` to bring it back.\nNote: ctrl+z only undoes the prompt text; background agents stop while suspended.\n`);
     };
     const handleResume = () => {
       // Force complete component tree replacement instead of terminal clear

@@ -1,4 +1,5 @@
 import autoBind from 'auto-bind';
+import { installSuspendGuard } from '../utils/suspendGuard.js';
 import { closeSync, constants as fsConstants, openSync, readSync, writeSync } from 'fs';
 import noop from 'lodash-es/noop.js';
 import throttle from 'lodash-es/throttle.js';
@@ -223,6 +224,8 @@ export default class Ink {
       alwaysLast: false
     });
     if (options.stdout.isTTY) {
+      // EmberHarness: the terminal's SIGTSTP (ctrl+z with ISIG on) must never stop the session.
+      installSuspendGuard();
       options.stdout.on('resize', this.handleResize);
       process.on('SIGCONT', this.handleResume);
       this.unsubscribeTTYHandlers = () => {

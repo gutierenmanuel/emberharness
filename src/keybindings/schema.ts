@@ -92,6 +92,8 @@ export const KEYBINDING_ACTIONS = [
   'chat:sessionSwitcher',
   'chat:newline',
   'chat:undo',
+  'chat:redo',
+  'chat:suspend',
   'chat:externalEditor',
   'chat:stash',
   'chat:imagePaste',

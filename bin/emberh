@@ -173,6 +173,10 @@ trap '[[ "$child" -gt 0 ]] && kill -HUP "$child" 2>/dev/null' HUP
 # Ctrl+C ya llega al CLI por el grupo de procesos de la terminal; el lanzador solo debe sobrevivirlo
 # (un manejador, no ignorarla: lo ignorado se hereda y el CLI dejaría de oír SIGINT).
 trap ':' INT
+# Ctrl+Z nunca suspende la sesión: con la TTY en modo crudo llega al CLI como tecla (deshacer en el
+# prompt); si la TTY tuviera ISIG encendido, el SIGTSTP del grupo pararía también a este lanzador y
+# cortaría a los subagentes en segundo plano. Un manejador (no ignorar) para que el CLI no lo herede ignorado.
+trap ':' TSTP
 while true; do
   args=("${extra[@]}")
   [[ -n "$perfil_arg" ]] && args+=(--perfil "$perfil_arg")

@@ -33,7 +33,7 @@ import { useTerminalSize } from '../../hooks/useTerminalSize.js';
 import { useTypeahead } from '../../hooks/useTypeahead.js';
 import type { BorderTextOptions } from '../../ink/render-border.js';
 import { stringWidth } from '../../ink/stringWidth.js';
-import { Box, type ClickEvent, type Key, Text, useInput } from '../../ink.js';
+import { Box, type ClickEvent, type Key, Text, useInput, useStdin } from '../../ink.js';
 import { useOptionalKeybindingContext } from '../../keybindings/KeybindingContext.js';
 import { getShortcutDisplay } from '../../keybindings/shortcutFormat.js';
 import { useKeybinding, useKeybindings } from '../../keybindings/useKeybinding.js';
@@ -835,11 +835,13 @@ function PromptInput({
   const {
     pushToBuffer,
     undo,
+    redo,
     canUndo,
+    canRedo,
     clearBuffer
   } = useInputBuffer({
-    maxBufferSize: 50,
-    debounceMs: 1000
+    maxBufferSize: 100,
+    debounceMs: 700
   });
   useMaybeTruncateInput({
     input,
@@ -896,7 +898,7 @@ function PromptInput({
 
     // Push current state to buffer before making changes
     if (input !== processedValue) {
-      pushToBuffer(input, cursorOffset, pastedContents);
+      pushToBuffer(input, cursorOffset, pastedContents, processedValue);
     }
 
     // Deselect footer items when user types
@@ -1307,16 +1309,43 @@ function PromptInput({
   useIdeAtMentioned(mcpClients, onIdeAtMentioned);
 
   // Handler for chat:undo - undo last edit
+  // ctrl+z (also ctrl+_) lands here: it only touches the prompt text, never the process.
+  // With nothing to undo it does nothing.
   const handleUndo = useCallback(() => {
-    if (canUndo) {
-      const previousState = undo();
-      if (previousState) {
-        trackAndSetInput(previousState.text);
-        setCursorOffset(previousState.cursorOffset);
-        setPastedContents(previousState.pastedContents);
-      }
+    const previousState = undo({
+      text: input,
+      cursorOffset,
+      pastedContents
+    });
+    if (previousState) {
+      trackAndSetInput(previousState.text);
+      setCursorOffset(previousState.cursorOffset);
+      setPastedContents(previousState.pastedContents);
     }
-  }, [canUndo, undo, trackAndSetInput, setPastedContents]);
+  }, [undo, input, cursorOffset, pastedContents, trackAndSetInput, setPastedContents]);
+
+  // Handler for chat:redo - redo the last undone edit
+  const handleRedo = useCallback(() => {
+    const nextState = redo({
+      text: input,
+      cursorOffset,
+      pastedContents
+    });
+    if (nextState) {
+      trackAndSetInput(nextState.text);
+      setCursorOffset(nextState.cursorOffset);
+      setPastedContents(nextState.pastedContents);
+    }
+  }, [redo, input, cursorOffset, pastedContents, trackAndSetInput, setPastedContents]);
+
+  // Handler for chat:suspend - explicit suspend of the process (ctrl+x ctrl+z). It used to be
+  // plain ctrl+z, which froze the session and cut every background agent.
+  const {
+    internal_eventEmitter: stdinEmitter
+  } = useStdin();
+  const handleSuspendRequest = useCallback(() => {
+    stdinEmitter?.emit('request-suspend');
+  }, [stdinEmitter]);
 
   // Handler for chat:newline - insert a newline at the cursor position
   const handleNewline = useCallback(() => {
@@ -1692,6 +1721,8 @@ function PromptInput({
   // fall through to history when the cursor can't move further.
   const chatHandlers = useMemo(() => ({
     'chat:undo': handleUndo,
+    'chat:redo': handleRedo,
+    'chat:suspend': handleSuspendRequest,
     'chat:newline': handleNewline,
     'chat:externalEditor': handleExternalEditor,
     'chat:stash': handleStash,
@@ -1700,7 +1731,7 @@ function PromptInput({
     'chat:cycleMode': handleCycleMode,
     'chat:imagePaste': handleImagePaste,
     'chat:sendNow': handleSendNow
-  }), [handleUndo, handleNewline, handleExternalEditor, handleStash, handleModelPicker, handleThinkingToggle, handleCycleMode, handleImagePaste, handleSendNow]);
+  }), [handleUndo, handleRedo, handleSuspendRequest, handleNewline, handleExternalEditor, handleStash, handleModelPicker, handleThinkingToggle, handleCycleMode, handleImagePaste, handleSendNow]);
   useKeybindings(chatHandlers, {
     context: 'Chat',
     isActive: !isModalOverlayActive
@@ -2236,14 +2267,7 @@ function PromptInput({
     focus: !isSearchingHistory && !isModalOverlayActive && !footerItemSelected,
     showCursor: !footerItemSelected && !isSearchingHistory && !cursorAtImageChip,
     argumentHint: commandArgumentHint,
-    onUndo: canUndo ? () => {
-      const previousState = undo();
-      if (previousState) {
-        trackAndSetInput(previousState.text);
-        setCursorOffset(previousState.cursorOffset);
-        setPastedContents(previousState.pastedContents);
-      }
-    } : undefined,
+    onUndo: canUndo ? handleUndo : undefined,
     highlights: combinedHighlights,
     inlineGhostText,
     inputFilter: lazySpaceInputFilter

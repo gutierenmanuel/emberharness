@@ -42,11 +42,6 @@ export const NON_REBINDABLE: ReservedShortcut[] = [
  */
 export const TERMINAL_RESERVED: ReservedShortcut[] = [
   {
-    key: 'ctrl+z',
-    reason: 'Unix process suspend (SIGTSTP)',
-    severity: 'warning',
-  },
-  {
     key: 'ctrl+\\',
     reason: 'Terminal quit signal (SIGQUIT)',
     severity: 'error',

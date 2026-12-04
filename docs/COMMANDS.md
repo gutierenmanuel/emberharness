@@ -33,6 +33,18 @@ El selector junta las sesiones de toda la máquina: las de fnharness y las de Cl
 
 Reglas: una sesión viva nunca se reanuda sobre su propio transcript (dos procesos escribirían el mismo `.jsonl`): solo se ofrece "Bifurcar aquí" (`--resume <sid> --fork-session`). Reanudar o bifurcar aquí cierra esta sesión y pide al lanzador `bin/fnharness` que relance el CLI en el directorio de la otra (`--chdir`); con `./cli` directo se muestra el comando a mano. Una conversación de `claude` no se reanuda en fnharness. Adjuntar a Element escribe en la misma TUI que el puente de Matrix, con `-f ignore-size`. Código: `src/utils/sessionDirectory/` (puro: `merge`, `origin`, `actions`, `rows`; impuro: `sources`, `jump/*`) y `src/components/sessions/`. Plan y estado: `docs/plans/session_switcher.md`.
 
+### 2.12d Deshacer, rehacer y suspender (Ctrl+Z)
+
+Ctrl+Z **nunca suspende ni cierra la sesión**: suspender un proceso congela los subagentes en segundo plano y los corta. Es una tecla más del prompt.
+
+| Entrada | Qué pasa |
+|---|---|
+| `ctrl+z` (también `ctrl+_`) | Deshace la última edición del texto del prompt (texto, cursor y pegados). Teclear seguido se agrupa: un paso por palabra, y se abre otro al cruzar un espacio o salto de línea, tras una pausa de 0,7 s, al pasar de teclear a borrar o con una edición no tecleada (pegar, borrar varias letras, insertar una mención). Hasta 100 pasos. Sin historial (prompt recién enviado, nada editado) no hace nada. Acción `chat:undo`. |
+| `ctrl+shift+z` o `ctrl+x ctrl+y` | Rehace lo deshecho (acción `chat:redo`). `ctrl+shift+z` solo se distingue de `ctrl+z` en terminales con protocolo de teclado kitty; el acorde funciona en cualquiera. Una edición nueva descarta lo rehacible. `ctrl+y` sigue siendo "yank" de readline. |
+| `ctrl+x ctrl+z` | Suspender de verdad la sesión (acción `chat:suspend`; antes era `ctrl+z`). Para los subagentes en segundo plano mientras dura; `fg` la reanuda. |
+
+Mecanismo: con la TTY en modo crudo `\x1a` llega como tecla y la TUI ya no lo trata como suspensión (`src/ink/components/App.tsx`); por si la TTY tuviera `ISIG` encendido, `installSuspendGuard` (`src/utils/suspendGuard.ts`, desde `src/ink/ink.tsx`) registra un manejador vacío de `SIGTSTP` y `bin/emberh` hace `trap ':' TSTP` en el lanzador. La pila de deshacer es pura (`src/utils/undoStack.ts`) y la usa `src/hooks/useInputBuffer.ts`. Pruebas: `src/utils/undoStack.test.ts`, `src/utils/suspendGuard.test.ts`, `src/keybindings/ctrlZ.test.ts` y `tests/e2e/ctrlZ.e2e.test.ts`.
+
 ## 2. Slash commands
 
 El registro está en la función memoizada `COMMANDS()` de `src/commands.ts`. Además de estos comandos integrados, el CLI carga skills (carpetas de skills, bundled, de plugins) y comandos de plugins, que no se listan aquí. Hay 72 comandos integrados incondicionales, más los condicionados por flag (sección 2.9) y los internos de Anthropic (sección 2.10).
