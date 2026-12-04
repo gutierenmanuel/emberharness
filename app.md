@@ -81,6 +81,20 @@ Build: `PATH=$HOME/.local/bun-npm/node_modules/.bin:$PATH bun run build` (genera
 
 `package.json` lleva la versión de FnHarness (`version`) y la del snapshot de Claude Code del que parte (`upstreamVersion`, que es la que viaja hacia Anthropic). Publicar: `bun run release patch|minor|major` (sube versión, escribe `CHANGELOG.md` y crea el tag).
 
+## Linaje
+
+fnharness no emite linaje por sí mismo: los helpers de Lineage son Python y Go, y un emisor TypeScript nuevo en este fork sería una
+dependencia desproporcionada (`kiss.md`). El job se declara desde `lucas` con una declaración YAML versionada en el registry,
+`docs/lineage/remote_jobs/fnharness-sesiones.yaml` (`fn run declare_remote_job_lineage_py_infra <yaml>`):
+
+- Job `app://lucas/fnharness` · `write_session_transcripts`.
+- Entrada: `https://api.anthropic.com` `/v1/messages` (la cuenta activa; con otras cuentas cambia el proveedor).
+- Salidas (`file://lucas`): `~/.fnharness/projects` (transcripciones `<proyecto>/<sesion>.jsonl`, sensibilidad `personal`: pueden contener
+  secretos pegados) y `~/.fnharness/history.jsonl`.
+- `~/.fnharness/accounts.json` lleva claves de API y NO se declara como dataset.
+
+Es una declaración estática (frescura de 24 h), no un run por sesión. Si cambian las rutas de estado, actualiza esa declaración.
+
 ## Notas
 
 - El origen es un snapshot reconstruido de Claude Code: el repo se mantiene privado.
