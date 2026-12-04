@@ -123,6 +123,12 @@ externalized `@ant/*` packages.
   log (no live takeover); a headless run cannot answer permission prompts, so it
   needs a permission mode that pre-approves its tools; no `respawn` or agent
   live view yet. Code: `src/cli/bgCore.ts` (pure) and `src/cli/bg.ts` (effects).
+  **Ctrl+Z**: undoes the prompt text (grouped by word, up to 100 steps) and never
+  suspends the session (suspending froze and cut every background agent).
+  Redo: `ctrl+shift+z` (kitty protocol) or `ctrl+x ctrl+y`; a real suspend is the
+  explicit `ctrl+x ctrl+z` (`chat:suspend`). `SIGTSTP` is also ignored for the
+  case of a TTY with `ISIG` on. Code: `src/utils/undoStack.ts`,
+  `src/utils/suspendGuard.ts`, `src/hooks/useInputBuffer.ts`.
   **Session switcher**: `←` on an empty prompt (or `ctrl+x ctrl+w`, any prompt)
   opens `SessionSwitcher` (`src/components/sessions/`), every session on the
   machine (fnharness and Claude Code registries, bg, Element rooms in tmux,
