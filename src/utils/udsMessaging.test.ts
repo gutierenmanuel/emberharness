@@ -4,6 +4,7 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { getDefaultAppState } from '../state/AppStateStore.js'
 import { createStore } from '../state/store.js'
+import { externalDictation } from './externalDictation.js'
 import { registerSessionConfigHost } from './sessionConfig.js'
 import { clearCommandQueue, getCommandQueueSnapshot } from './messageQueueManager.js'
 import { parseAddress } from './peerAddress.js'
@@ -167,6 +168,67 @@ describe('UDS inbox round trip', () => {
       if (prevCfg === undefined) delete process.env.CLAUDE_CONFIG_DIR
       else process.env.CLAUDE_CONFIG_DIR = prevCfg
       if (prevCyber !== undefined) process.env.CLAUDE_CYBER = prevCyber
+    }
+  })
+})
+
+describe('dictado externo por el socket', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'fnh-dict-'))
+  const send = (path: string, payload: object) =>
+    new Promise<any>((resolve, reject) => {
+      const conn = require('net').createConnection(path)
+      let buf = ''
+      conn.on('connect', () => conn.write(JSON.stringify(payload) + '\n'))
+      conn.on('data', (c: Buffer) => (buf += c.toString()))
+      conn.on('end', () => resolve(JSON.parse(buf)))
+      conn.on('error', reject)
+    })
+
+  test('begin, update, corrección y end llegan al prompt registrado; status informa del foco', async () => {
+    const path = join(dir, 'dict.sock')
+    const inherited = process.env.CLAUDE_CODE_MESSAGING_SOCKET
+    await startUdsMessaging(path, { isExplicit: true })
+    const sock = getUdsMessagingSocketPath()!
+    let input = 'nota: '
+    externalDictation.registerHost({
+      getInput: () => input,
+      getCursor: () => input.length,
+      setInputWithCursor: v => {
+        input = v
+      },
+      isIdle: () => true,
+    })
+    try {
+      const st = await send(sock, { type: 'dictation', op: 'status' })
+      expect(st).toMatchObject({ ok: true, ready: true, dictating: false, idle: true, pid: process.pid })
+      expect(typeof st.focused).toBe('boolean')
+      expect(st).toHaveProperty('focusState')
+      expect(st).toHaveProperty('cwd')
+      expect(await send(sock, { type: 'dictation', op: 'begin', id: 'x' })).toEqual({ ok: true })
+      expect(await send(sock, { type: 'dictation', op: 'update', id: 'x', committed: 'ver', interim: 'ano' })).toEqual({ ok: true })
+      expect(input).toBe('nota: ver ano')
+      await send(sock, { type: 'dictation', op: 'update', id: 'x', committed: 'verano' })
+      expect(input).toBe('nota: verano')
+      expect(await send(sock, { type: 'dictation', op: 'end', id: 'x', final: 'Verano.' })).toEqual({ ok: true })
+      expect(input).toBe('nota: Verano.')
+      expect(await send(sock, { type: 'dictation', op: 'update', id: 'x', committed: 'y' })).toMatchObject({ ok: false })
+      expect(await send(sock, { type: 'dictation', op: 'zzz', id: 'x' })).toMatchObject({ ok: false })
+      // Nada de esto se encola como mensaje al modelo.
+      clearCommandQueue()
+    } finally {
+      externalDictation.registerHost(null)
+      if (inherited === undefined) delete process.env.CLAUDE_CODE_MESSAGING_SOCKET
+      else process.env.CLAUDE_CODE_MESSAGING_SOCKET = inherited
+    }
+  })
+
+  test('FNHARNESS_DICTATION=0 lo desactiva', async () => {
+    const sock = getUdsMessagingSocketPath()!
+    process.env.FNHARNESS_DICTATION = '0'
+    try {
+      expect(await send(sock, { type: 'dictation', op: 'status' })).toMatchObject({ ok: false })
+    } finally {
+      delete process.env.FNHARNESS_DICTATION
     }
   })
 })

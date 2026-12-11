@@ -10,6 +10,7 @@ import { useInput } from '../ink.js';
 import { useOptionalKeybindingContext } from '../keybindings/KeybindingContext.js';
 import { keystrokesEqual } from '../keybindings/resolver.js';
 import type { ParsedKeystroke } from '../keybindings/types.js';
+import { joinDictationText } from '../utils/externalDictation.js';
 import { normalizeFullWidthSpace } from '../utils/stringUtils.js';
 import { useVoiceEnabled } from './useVoiceEnabled.js';
 
@@ -228,6 +229,11 @@ export function useVoiceIntegration({
   const voiceInterimTranscript = feature('VOICE_MODE') ?
   // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
   useVoiceState(s_0 => s_0.voiceInterimTranscript) : '';
+  // Texto ya confirmado del dictado en curso: va en el prompt como texto normal,
+  // delante de la cola provisional (tenue).
+  const voiceCommittedTranscript = feature('VOICE_MODE') ?
+  // biome-ignore lint/correctness/useHookAtTopLevel: feature() is a compile-time constant
+  useVoiceState(s_c => s_c.voiceCommittedTranscript) : '';
 
   // Set the voice anchor for focus mode (where recording starts via terminal
   // focus, not key hold). Key-hold sets the anchor in stripTrailing.
@@ -261,23 +267,24 @@ export function useVoiceIntegration({
     // window between CloseStream and WS close — this catches refined
     // TranscriptText arriving then and re-filling a cleared input.
     if (inputValueRef.current !== lastSetInputRef.current) return;
-    const needsSpace = prefix_0.length > 0 && !/\s$/.test(prefix_0) && voiceInterimTranscript.length > 0;
+    const dictated = joinDictationText(voiceCommittedTranscript, voiceInterimTranscript).text;
+    const needsSpace = prefix_0.length > 0 && !/\s$/.test(prefix_0) && dictated.length > 0;
     // Don't gate on voiceInterimTranscript.length -- when interim clears to ''
     // after handleVoiceTranscript sets the final text, the trailing space
     // between prefix and suffix must still be preserved.
     const needsTrailingSpace = suffix_0.length > 0 && !/^\s/.test(suffix_0);
     const leadingSpace = needsSpace ? ' ' : '';
     const trailingSpace = needsTrailingSpace ? ' ' : '';
-    const newValue_0 = prefix_0 + leadingSpace + voiceInterimTranscript + trailingSpace + suffix_0;
+    const newValue_0 = prefix_0 + leadingSpace + dictated + trailingSpace + suffix_0;
     // Position cursor after the transcribed text (before suffix)
-    const cursorPos = prefix_0.length + leadingSpace.length + voiceInterimTranscript.length;
+    const cursorPos = prefix_0.length + leadingSpace.length + dictated.length;
     if (insertTextRef.current) {
       insertTextRef.current.setInputWithCursor(newValue_0, cursorPos);
     } else {
       setInputValueRaw(newValue_0);
     }
     lastSetInputRef.current = newValue_0;
-  }, [voiceInterimTranscript, setInputValueRaw, inputValueRef, insertTextRef]);
+  }, [voiceCommittedTranscript, voiceInterimTranscript, setInputValueRaw, inputValueRef, insertTextRef]);
   const handleVoiceTranscript = useCallback((text: string) => {
     if (!feature('VOICE_MODE')) return;
     const prefix_1 = voicePrefixRef.current;
@@ -330,14 +337,19 @@ export function useVoiceIntegration({
     if (voicePrefixRef.current === null) return null;
     if (voiceInterimTranscript.length === 0) return null;
     const prefix_2 = voicePrefixRef.current;
-    const needsSpace_1 = prefix_2.length > 0 && !/\s$/.test(prefix_2) && voiceInterimTranscript.length > 0;
-    const start = prefix_2.length + (needsSpace_1 ? 1 : 0);
+    const {
+      text: dictatedText,
+      interimOffset
+    } = joinDictationText(voiceCommittedTranscript, voiceInterimTranscript);
+    const needsSpace_1 = prefix_2.length > 0 && !/\s$/.test(prefix_2) && dictatedText.length > 0;
+    // Solo la cola provisional va tenue; lo confirmado se queda en estilo normal.
+    const start = prefix_2.length + (needsSpace_1 ? 1 : 0) + interimOffset;
     const end = start + voiceInterimTranscript.length;
     return {
       start,
       end
     };
-  }, [voiceInterimTranscript]);
+  }, [voiceCommittedTranscript, voiceInterimTranscript]);
   return {
     stripTrailing,
     resetAnchor,

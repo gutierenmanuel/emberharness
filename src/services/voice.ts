@@ -10,6 +10,7 @@ import { logForDebugging } from '../utils/debug.js'
 import { isEnvTruthy, isRunningOnHomespace } from '../utils/envUtils.js'
 import { logError } from '../utils/log.js'
 import { getPlatform } from '../utils/platform.js'
+import { getPcmFileSource, startPcmFileRecording } from './voicePcmFileSource.js'
 
 // Lazy-loaded native audio module. audio-capture.node links against
 // CoreAudio.framework + AudioUnit.framework; dlopen is synchronous and
@@ -285,6 +286,8 @@ export async function requestMicrophonePermission(): Promise<boolean> {
 }
 
 export async function checkRecordingAvailability(): Promise<RecordingAvailability> {
+  // Fuente de prueba (FNHARNESS_VOICE_PCM_FILE): no hace falta micrófono.
+  if (getPcmFileSource()) return { available: true, reason: null }
   // Remote environments have no local microphone
   if (isRunningOnHomespace() || isEnvTruthy(process.env.CLAUDE_CODE_REMOTE)) {
     return {
@@ -366,6 +369,13 @@ export async function startRecording(
   options?: { silenceDetection?: boolean },
 ): Promise<boolean> {
   logForDebugging(`[voice] startRecording called, platform=${process.platform}`)
+
+  const pcmFile = getPcmFileSource()
+  if (pcmFile) {
+    stopPcmFile?.()
+    stopPcmFile = startPcmFileRecording(pcmFile, onData)
+    return true
+  }
 
   // Try native audio module first (macOS, Linux, Windows via cpal)
   const napi = await loadAudioNapi()
@@ -540,7 +550,14 @@ function startArecordRecording(
   return true
 }
 
+let stopPcmFile: (() => void) | null = null
+
 export function stopRecording(): void {
+  if (stopPcmFile) {
+    stopPcmFile()
+    stopPcmFile = null
+    return
+  }
   if (nativeRecordingActive && audioNapi) {
     audioNapi.stopNativeRecording()
     nativeRecordingActive = false
