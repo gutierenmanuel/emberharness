@@ -26,6 +26,7 @@ import { getSystemLocaleLanguage } from '../utils/intl.js'
 import { logError } from '../utils/log.js'
 import { getInitialSettings } from '../utils/settings/settings.js'
 import { sleep } from '../utils/sleep.js'
+import { getVoiceBackend, resolveVozLabLanguage } from '../voice/voiceBackend.js'
 
 // ─── Language normalization ─────────────────────────────────────────────
 
@@ -313,9 +314,18 @@ export function useVoice({
     audioLevelsRef.current = []
     fullAudioRef.current = []
     setVoiceState(prev => {
-      if (prev.voiceInterimTranscript === '' && !prev.voiceAudioLevels.length)
+      if (
+        prev.voiceInterimTranscript === '' &&
+        prev.voiceCommittedTranscript === '' &&
+        !prev.voiceAudioLevels.length
+      )
         return prev
-      return { ...prev, voiceInterimTranscript: '', voiceAudioLevels: [] }
+      return {
+        ...prev,
+        voiceCommittedTranscript: '',
+        voiceInterimTranscript: '',
+        voiceAudioLevels: [],
+      }
     })
   }, [setVoiceState])
 
@@ -510,8 +520,16 @@ export function useVoice({
 
         accumulatedRef.current = ''
         setVoiceState(prev => {
-          if (prev.voiceInterimTranscript === '') return prev
-          return { ...prev, voiceInterimTranscript: '' }
+          if (
+            prev.voiceInterimTranscript === '' &&
+            prev.voiceCommittedTranscript === ''
+          )
+            return prev
+          return {
+            ...prev,
+            voiceCommittedTranscript: '',
+            voiceInterimTranscript: '',
+          }
         })
         updateState('idle')
       })
@@ -797,8 +815,16 @@ export function useVoice({
                 onTranscriptRef.current(text.trim())
                 focusFlushedCharsRef.current += text.trim().length
                 setVoiceState(prev => {
-                  if (prev.voiceInterimTranscript === '') return prev
-                  return { ...prev, voiceInterimTranscript: '' }
+                  if (
+                    prev.voiceInterimTranscript === '' &&
+                    prev.voiceCommittedTranscript === ''
+                  )
+                    return prev
+                  return {
+                    ...prev,
+                    voiceCommittedTranscript: '',
+                    voiceInterimTranscript: '',
+                  }
                 })
                 accumulatedRef.current = ''
                 // User is actively speaking — reset the silence timer.
@@ -812,11 +838,20 @@ export function useVoice({
                 logForDebugging(
                   `[voice] Accumulated final transcript: "${accumulatedRef.current}"`,
                 )
-                // Clear interim since final supersedes it
+                // Clear interim since final supersedes it: lo acumulado queda
+                // como texto confirmado (normal) y no hay cola provisional.
                 setVoiceState(prev => {
-                  const preview = accumulatedRef.current
-                  if (prev.voiceInterimTranscript === preview) return prev
-                  return { ...prev, voiceInterimTranscript: preview }
+                  const committed = accumulatedRef.current
+                  if (
+                    prev.voiceCommittedTranscript === committed &&
+                    prev.voiceInterimTranscript === ''
+                  )
+                    return prev
+                  return {
+                    ...prev,
+                    voiceCommittedTranscript: committed,
+                    voiceInterimTranscript: '',
+                  }
                 })
               }
             } else if (!isFinal) {
@@ -827,14 +862,21 @@ export function useVoice({
               if (focusTriggeredRef.current) {
                 armFocusSilenceTimer()
               }
-              // Show accumulated finals + current interim as live preview
+              // Vista previa en vivo: los finales acumulados son texto confirmado
+              // (normal) y solo el interim actual se pinta tenue.
               const interim = text.trim()
-              const preview = accumulatedRef.current
-                ? accumulatedRef.current + (interim ? ' ' + interim : '')
-                : interim
+              const committed = accumulatedRef.current
               setVoiceState(prev => {
-                if (prev.voiceInterimTranscript === preview) return prev
-                return { ...prev, voiceInterimTranscript: preview }
+                if (
+                  prev.voiceCommittedTranscript === committed &&
+                  prev.voiceInterimTranscript === interim
+                )
+                  return prev
+                return {
+                  ...prev,
+                  voiceCommittedTranscript: committed,
+                  voiceInterimTranscript: interim,
+                }
               })
             }
           },
@@ -975,7 +1017,10 @@ export function useVoice({
           },
         },
         {
-          language: stt.code,
+          language:
+            getVoiceBackend() === 'vozlab'
+              ? resolveVozLabLanguage(rawLanguage, stt.code)
+              : stt.code,
           keyterms,
         },
       ).then(conn => {

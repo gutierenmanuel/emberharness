@@ -32,7 +32,8 @@ export const call: LocalCommandCall = async () => {
   }
 
   const currentSettings = getInitialSettings()
-  const isCurrentlyEnabled = currentSettings.voiceEnabled === true
+  // Activado por defecto: solo un `false` explícito lo apaga.
+  const isCurrentlyEnabled = currentSettings.voiceEnabled !== false
 
   // Toggle OFF — no checks needed
   if (isCurrentlyEnabled) {
@@ -70,7 +71,7 @@ export const call: LocalCommandCall = async () => {
     }
   }
 
-  // Check for API key
+  // Con el backend de Anthropic hace falta su cuenta; con voz_lab (por defecto), no.
   if (!isVoiceStreamAvailable()) {
     return {
       type: 'text' as const,

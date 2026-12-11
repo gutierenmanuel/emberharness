@@ -2,7 +2,7 @@
 name: fnharness
 lang: ts
 domain: ai
-version: 0.1.0
+version: 0.10.0
 description: "Harness de agente de terminal (fork de Claude Code sobre Bun/Ink) que funciona con cualquier proveedor de LLM, no solo Anthropic. Un adaptador traduce la API Messages de Anthropic a OpenAI Chat Completions (streaming, tool calls, imágenes, razonamiento), de modo que herramientas, subagentes, MCP, hooks y skills corren igual sobre llama.cpp, Ollama, LM Studio, OpenAI, OpenRouter, Groq, DeepSeek, Gemini, Mistral, Together o cualquier endpoint compatible. El comando /account cambia de cuenta en caliente, guarda claves en ~/.fnharness/accounts.json con modo 0600 y recuerda la última usada. Tiene estado propio en ~/.fnharness, separado de ~/.claude, y statusbar propio que muestra la cuenta activa y el comando fnharness --resume."
 tags: [harness, agent, cli, llm, multimodel, openai-compatible, llama-cpp, ollama, claude-code, statusline]
 uses_functions: []
@@ -66,6 +66,8 @@ Un perfil agrupa system prompt, herramientas y contexto (CLAUDE.md, memoria, hoo
 - `src/commands/account/`: el comando `/account`.
 - `src/utils/perfil.ts` (modelo puro), `perfilStore.ts` (fábrica, usuario y estado), `perfilRuntime.ts` (aplicar en caliente), `perfilRestart.ts` y `src/commands/perfil/`: los perfiles de contexto.
 - `src/utils/sessionDirectory/` (directorio de sesiones de toda la máquina: `merge`, `origin`, `actions`, `rows` puros; `sources` y `jump/*` con efectos), `src/components/sessions/` (selector con ← y `ctrl+x ctrl+w`) y `src/commands/sesiones/` (`/sesiones`).
+- `src/utils/externalDictation.ts`, `src/hooks/useExternalDictation.ts` y `scripts/dictation_send.ts`: dictado externo por el socket UDS de la sesión (otro proceso, p. ej. chati, escribe en el prompt con texto provisional tenue y definitivo normal; protocolo en `docs/EXTERNAL_DICTATION.md`).
+- `src/services/vozLabSTT.ts`, `src/voice/voiceBackend.ts` y `src/services/voicePcmFileSource.ts`: el dictado nativo (`/voice`, Espacio) transcribe con el STT local de voz_lab y está activado por defecto (`docs/VOICE.md`).
 - `statusline.sh`: statusbar propio (copia adaptada del de Claude Code; sin sidecars de agentsadmin; muestra `[cuenta]`).
 - `docs/COMMANDS.md` y `docs/EDITING.md`: catálogo de comandos y guía para modificar el sistema.
 

@@ -4,6 +4,7 @@ import {
   getClaudeAIOAuthTokens,
   isAnthropicAuthEnabled,
 } from '../utils/auth.js'
+import { getVoiceBackend } from './voiceBackend.js'
 
 /**
  * Kill-switch check for voice mode. Returns true unless the
@@ -14,6 +15,8 @@ import {
  * should be *visible* (e.g., command registration, config UI).
  */
 export function isVoiceGrowthBookEnabled(): boolean {
+  // Con voz_lab (por defecto) no hay kill-switch de Anthropic: basta el flag de build.
+  if (getVoiceBackend() === 'vozlab') return feature('VOICE_MODE') ? true : false
   // Positive ternary pattern — see docs/feature-gating.md.
   // Negative pattern (if (!feature(...)) return) does not eliminate
   // inline string literals from external builds.
@@ -30,6 +33,8 @@ export function isVoiceGrowthBookEnabled(): boolean {
  * cold spawn per refresh is expected. Cheap enough for usage-time checks.
  */
 export function hasVoiceAuth(): boolean {
+  // Con voz_lab (por defecto) el dictado no usa ninguna cuenta de Anthropic.
+  if (getVoiceBackend() === 'vozlab') return true
   // Voice mode requires Anthropic OAuth — it uses the voice_stream
   // endpoint on claude.ai which is not available with API keys,
   // Bedrock, Vertex, or Foundry.

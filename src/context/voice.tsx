@@ -4,6 +4,8 @@ import { createStore, type Store } from '../state/store.js';
 export type VoiceState = {
   voiceState: 'idle' | 'recording' | 'processing';
   voiceError: string | null;
+  // Texto ya confirmado del dictado en curso (se pinta normal) y cola provisional (tenue).
+  voiceCommittedTranscript: string;
   voiceInterimTranscript: string;
   voiceAudioLevels: number[];
   voiceWarmingUp: boolean;
@@ -11,6 +13,7 @@ export type VoiceState = {
 const DEFAULT_STATE: VoiceState = {
   voiceState: 'idle',
   voiceError: null,
+  voiceCommittedTranscript: '',
   voiceInterimTranscript: '',
   voiceAudioLevels: [],
   voiceWarmingUp: false
