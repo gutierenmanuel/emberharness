@@ -2,7 +2,7 @@
 
 Otro proceso de la misma máquina (el asistente de voz «chati», o cualquier cliente) puede escribir en el prompt de una sesión de EmberHarness: texto provisional en gris tenue y texto definitivo en estilo normal. No depende de `/voice` ni de la API de Anthropic y **nunca envía el prompt** (no hay Enter): lo dictado queda como texto editable.
 
-El dictado nativo con voz_lab (`docs/VOICE.md`) pinta con el mismo mecanismo (`joinDictationText` y el tramo tenue `voiceInterimRange` de `PromptInput`).
+Desde el backend de voz `chati` (por defecto), mantener Espacio en fnharness pide a Chati que grabe (`/v1/dictado/start` con el pid de la sesión) y Chati entrega el texto por este socket (`begin`, `update`, `end`); ver `docs/VOICE.md`. El dictado nativo con voz_lab (`docs/VOICE.md`) pinta con el mismo mecanismo (`joinDictationText` y el tramo tenue `voiceInterimRange` de `PromptInput`).
 
 Código: `src/utils/externalDictation.ts` (protocolo y lógica pura), `src/utils/udsMessaging.ts` (enganche al socket), `src/hooks/useExternalDictation.ts` (conexión con el prompt del REPL) y el render tenue de `PromptInput.tsx` (`voiceInterimRange`, el mismo del dictado nativo).
 

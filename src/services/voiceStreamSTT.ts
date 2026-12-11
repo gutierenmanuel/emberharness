@@ -25,7 +25,7 @@ import { logError } from '../utils/log.js'
 import { getWebSocketTLSOptions } from '../utils/mtls.js'
 import { getWebSocketProxyAgent, getWebSocketProxyUrl } from '../utils/proxy.js'
 import { jsonParse, jsonStringify } from '../utils/slowOperations.js'
-import { getVoiceBackend } from '../voice/voiceBackend.js'
+import { isLocalVoiceBackend } from '../voice/voiceBackend.js'
 
 const KEEPALIVE_MSG = '{"type":"KeepAlive"}'
 const CLOSE_STREAM_MSG = '{"type":"CloseStream"}'
@@ -97,8 +97,8 @@ type VoiceStreamMessage =
 // ─── Availability ──────────────────────────────────────────────────────
 
 export function isVoiceStreamAvailable(): boolean {
-  // Con voz_lab (por defecto) no hace falta ninguna cuenta de Anthropic.
-  if (getVoiceBackend() === 'vozlab') return true
+  // Con Chati o voz_lab (local) no hace falta ninguna cuenta de Anthropic.
+  if (isLocalVoiceBackend()) return true
   // voice_stream uses the same OAuth as Claude Code — available when the
   // user is authenticated with Anthropic (Claude.ai subscriber or has
   // valid OAuth tokens).
@@ -115,7 +115,7 @@ export async function connectVoiceStream(
   callbacks: VoiceStreamCallbacks,
   options?: { language?: string; keyterms?: string[] },
 ): Promise<VoiceStreamConnection | null> {
-  if (getVoiceBackend() === 'vozlab') {
+  if (isLocalVoiceBackend()) {
     const { connectVozLabStream } = await import('./vozLabSTT.js')
     return connectVozLabStream(callbacks, options)
   }
