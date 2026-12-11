@@ -1,17 +1,41 @@
 /**
  * Qué servicio transcribe el dictado de voz (/voice, mantener Espacio).
  *
- *  - `vozlab` (por defecto): el STT local de voz_lab por WebSocket
- *    (`ws://127.0.0.1:8772/v1/stt`, Whisper turbo, español). No necesita login ni
- *    flags de Anthropic.
+ *  - `chati` (por defecto): Espacio delega en Chati, el servicio de voz local que ya
+ *    graba todos los micrófonos y elige el mejor. fnharness no abre el micrófono ni
+ *    el WebSocket: avisa a Chati (`/v1/dictado/start` y `/stop`) y el texto llega
+ *    por el dictado externo del socket de la sesión. Si Chati no responde, esa
+ *    pulsación cae al backend `vozlab`.
+ *  - `vozlab`: el STT local de voz_lab por WebSocket
+ *    (`ws://127.0.0.1:8772/v1/stt`, Whisper turbo, español), con captura propia del
+ *    micrófono. No necesita login ni flags de Anthropic.
  *  - `anthropic`: el voice_stream de claude.ai, que exige OAuth de Anthropic y el
- *    kill-switch de GrowthBook. Se elige con `EMBERH_VOICE_BACKEND=anthropic`.
+ *    kill-switch de GrowthBook.
+ *
+ * Se elige con `FNHARNESS_VOICE_BACKEND` (o su alias antiguo `EMBERH_VOICE_BACKEND`).
  */
-export type VoiceBackend = 'vozlab' | 'anthropic'
+export type VoiceBackend = 'chati' | 'vozlab' | 'anthropic'
 
 export function getVoiceBackend(): VoiceBackend {
-  const v = (process.env.EMBERH_VOICE_BACKEND ?? '').trim().toLowerCase()
-  return v === 'anthropic' ? 'anthropic' : 'vozlab'
+  const v = (
+    process.env.FNHARNESS_VOICE_BACKEND ??
+    process.env.EMBERH_VOICE_BACKEND ??
+    ''
+  )
+    .trim()
+    .toLowerCase()
+  if (v === 'anthropic') return 'anthropic'
+  if (v === 'vozlab') return 'vozlab'
+  return 'chati'
+}
+
+/**
+ * True cuando el backend no depende de ninguna cuenta de Anthropic (`chati` y
+ * `vozlab`): ni OAuth ni kill-switch de GrowthBook. Con `chati` el STT de voz_lab
+ * sigue siendo el respaldo de la pulsación cuando Chati no responde.
+ */
+export function isLocalVoiceBackend(): boolean {
+  return getVoiceBackend() !== 'anthropic'
 }
 
 export const DEFAULT_VOZLAB_STT_URL = 'ws://127.0.0.1:8772/v1/stt'

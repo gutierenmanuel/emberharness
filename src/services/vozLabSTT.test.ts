@@ -108,13 +108,14 @@ describe('voiceBackend', () => {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k]
     Object.assign(process.env, saved)
   })
-  test('voz_lab por defecto, con URL, modelo e idioma de siempre', () => {
+  test('voz_lab como respaldo, con URL, modelo e idioma de siempre', () => {
     delete process.env.EMBERH_VOICE_BACKEND
+    delete process.env.FNHARNESS_VOICE_BACKEND
     delete process.env.EMBERH_VOICE_STT_WS
     delete process.env.EMBERH_VOICE_STT_MODEL
     delete process.env.EMBERH_VOICE_LANGUAGE
     delete process.env.EMBERH_VOICE_HOTWORDS
-    expect(getVoiceBackend()).toBe('vozlab')
+    expect(getVoiceBackend()).toBe('chati')
     expect(getVozLabSttUrl()).toBe('ws://127.0.0.1:8772/v1/stt')
     expect(getVozLabSttModel()).toBe('whisper_turbo')
     expect(resolveVozLabLanguage(undefined, 'en')).toBe('es')
@@ -122,6 +123,7 @@ describe('voiceBackend', () => {
     expect(getVozLabHotwords()).toBeUndefined()
   })
   test('las variables de entorno lo cambian', () => {
+    delete process.env.FNHARNESS_VOICE_BACKEND
     process.env.EMBERH_VOICE_BACKEND = 'anthropic'
     process.env.EMBERH_VOICE_STT_WS = 'ws://x:1/v1/stt'
     process.env.EMBERH_VOICE_STT_MODEL = 'parakeet'

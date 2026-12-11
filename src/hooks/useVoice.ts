@@ -26,7 +26,17 @@ import { getSystemLocaleLanguage } from '../utils/intl.js'
 import { logError } from '../utils/log.js'
 import { getInitialSettings } from '../utils/settings/settings.js'
 import { sleep } from '../utils/sleep.js'
-import { getVoiceBackend, resolveVozLabLanguage } from '../voice/voiceBackend.js'
+import {
+  CHATI_UNAVAILABLE_MESSAGE,
+  type ChatiStartResult,
+  chatiStart,
+  chatiStop,
+} from '../services/chatiDictado.js'
+import {
+  getVoiceBackend,
+  isLocalVoiceBackend,
+  resolveVozLabLanguage,
+} from '../voice/voiceBackend.js'
 
 // ─── Language normalization ─────────────────────────────────────────────
 
@@ -266,6 +276,13 @@ export function useVoice({
   // dimension and error-message branching. Reset in startRecordingSession.
   const everConnectedRef = useRef(false)
   const audioLevelsRef = useRef<number[]>([])
+  // Pulsación delegada en Chati (backend `chati`): fnharness no captura audio,
+  // solo avisó a Chati con /v1/dictado/start. `startPromise` resuelve cuando
+  // Chati contestó; `active` pasa a true si aceptó. Null fuera de ese modo.
+  const chatiRef = useRef<{
+    startPromise: Promise<ChatiStartResult>
+    active: boolean
+  } | null>(null)
   const isFocused = useTerminalFocus()
   const setVoiceState = useSetVoiceState()
 
@@ -305,6 +322,12 @@ export function useVoice({
       focusSilenceTimerRef.current = null
     }
     silenceTimedOutRef.current = false
+    if (chatiRef.current) {
+      // Voz desactivada o sesión cerrada con Chati grabando: se le pide parar
+      // (mejor esfuerzo) para que no se quede con el micrófono abierto.
+      chatiRef.current = null
+      void chatiStop()
+    }
     voiceModule?.stopRecording()
     if (connectionRef.current) {
       connectionRef.current.close()
@@ -368,6 +391,42 @@ export function useVoice({
     const myGen = sessionGenRef.current
     const isStale = () => sessionGenRef.current !== myGen
     logForDebugging('[voice] Recording stopped')
+
+    // Pulsación delegada en Chati: al soltar Espacio se le pide parar y el
+    // texto lo escribe él mismo por el socket de dictado externo. Aquí no se
+    // inserta nada (se duplicaría); solo se espera a que lo entregue.
+    const chati = chatiRef.current
+    if (chati) {
+      chatiRef.current = null
+      void (async () => {
+        const started = await chati.startPromise
+        if (isStale()) return
+        if (!started.ok) {
+          logForDebugging(`[voice] Chati start falló al soltar: ${started.error}`)
+          onErrorRef.current?.(CHATI_UNAVAILABLE_MESSAGE)
+          updateState('idle')
+          return
+        }
+        const stopped = await chatiStop()
+        if (isStale()) return
+        if (!stopped.ok) {
+          logForDebugging(`[voice] Chati stop falló: ${stopped.error}`)
+          onErrorRef.current?.(CHATI_UNAVAILABLE_MESSAGE)
+        } else {
+          logForDebugging(
+            `[voice] Chati entregó ${String(stopped.text.length)} caracteres (mic=${stopped.mic ?? '?'}, stt=${String(stopped.sttMs ?? 0)} ms)`,
+          )
+          if (!stopped.text.trim() && recordingDurationMs > 2000) {
+            onErrorRef.current?.('No speech detected.')
+          }
+        }
+        updateState('idle')
+      })().catch(err => {
+        logError(toError(err))
+        if (!isStale()) updateState('idle')
+      })
+      return
+    }
 
     // Send finalize and wait for the WebSocket to close before reading the
     // accumulated transcript.  The close handler promotes any unreported
@@ -649,6 +708,31 @@ export function useVoice({
 
   // ── Start a new recording session (voice_stream connect + audio) ──
   async function startRecordingSession(): Promise<void> {
+    // Backend `chati` (por defecto) solo en mantener Espacio: el modo foco
+    // transcribe de forma continua y sigue con voz_lab.
+    if (getVoiceBackend() === 'chati' && !focusTriggeredRef.current) {
+      updateState('recording')
+      recordingStartRef.current = Date.now()
+      seenRepeatRef.current = false
+      const chatiGen = ++sessionGenRef.current
+      const startPromise = chatiStart(process.pid)
+      const session = { startPromise, active: false }
+      chatiRef.current = session
+      const started = await startPromise
+      if (sessionGenRef.current !== chatiGen) return
+      if (started.ok) {
+        // Si la persona ya soltó Espacio mientras tanto, finishRecording tiene
+        // la promesa y pedirá el stop; aquí no queda nada más que hacer.
+        session.active = true
+        return
+      }
+      logForDebugging(`[voice] Chati start falló: ${started.error}`)
+      if (chatiRef.current === session) chatiRef.current = null
+      else return // finishRecording ya se hizo cargo (soltó Espacio) y avisará.
+      onErrorRef.current?.(CHATI_UNAVAILABLE_MESSAGE)
+      // Respaldo para esta pulsación: sigue con el voz_lab de siempre.
+    }
+
     if (!voiceModule) {
       onErrorRef.current?.(
         'Voice module not loaded yet. Try again in a moment.',
@@ -1018,7 +1102,7 @@ export function useVoice({
         },
         {
           language:
-            getVoiceBackend() === 'vozlab'
+            isLocalVoiceBackend()
               ? resolveVozLabLanguage(rawLanguage, stt.code)
               : stt.code,
           keyterms,

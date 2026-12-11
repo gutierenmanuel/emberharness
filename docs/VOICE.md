@@ -1,8 +1,19 @@
 # Dictado por voz nativo (/voice, mantener Espacio)
 
-El dictado por voz (mantener `Espacio` pulsado, push-to-talk) usa por defecto el STT local de **voz_lab** en lugar del `voice_stream` de Anthropic, y está **activado por defecto**. No pide login de claude.ai ni consulta flags de GrowthBook. `/voice` sigue sirviendo para apagarlo (`voiceEnabled: false` en los ajustes) y volver a encenderlo.
+El dictado por voz (mantener `Espacio` pulsado, push-to-talk) delega por defecto en **Chati** (backend `chati`, ver más abajo) y, como respaldo o con `FNHARNESS_VOICE_BACKEND=vozlab`, usa el STT local de **voz_lab** en lugar del `voice_stream` de Anthropic. Está **activado por defecto**. No pide login de claude.ai ni consulta flags de GrowthBook. `/voice` sigue sirviendo para apagarlo (`voiceEnabled: false` en los ajustes) y volver a encenderlo.
 
-## Cómo funciona
+## Backend `chati` (por defecto)
+
+Al mantener Espacio, fnharness no abre el micrófono ni el WebSocket de voz_lab: avisa a Chati, el servicio de voz local que ya graba todos los micrófonos y elige el mejor, y deja que él transcriba el audio entero de una vez (el streaming por trozos de voz_lab producía huecos, palabras cambiadas y finales basura).
+
+- Al empezar la pulsación, `POST http://127.0.0.1:8790/v1/dictado/start` con `{"emberh_pid": <pid de la sesión>}`. Chati contesta `{"ok": true}` o `{"ok": false, "error": "ocupado"}`. El puerto se cambia con `CHATI_PORT`.
+- Al soltar Espacio, `POST /v1/dictado/stop`, que contesta `{"ok": true, "text", "mic", "stt_ms"}` cuando el texto ya está entregado. Chati escribe el texto en el prompt por el socket de dictado externo (`docs/EXTERNAL_DICTATION.md`: `begin`, `update`, `end`), una sola vez. fnharness no lo inserta de nuevo, así que no se duplica; solo espera la respuesta para volver a reposo.
+- Mientras se mantiene Espacio, el indicador de voz del prompt muestra «escuchando»; entre soltar y recibir el `stop`, «procesando».
+- Si Chati no responde (conexión rechazada, más de 2 s en `start`, más de 40 s en `stop`) o contesta `ocupado`, el prompt muestra «Chati no responde: dictado no disponible». Si falló el `start` y la persona sigue manteniendo Espacio, esa pulsación cae al backend `vozlab` descrito abajo; si ya había soltado, solo se muestra el aviso. Un `stop` fallido no se reintenta.
+- El modo foco (`focusMode`) no usa Chati: transcribe de forma continua y sigue con voz_lab.
+- Código: `src/services/chatiDictado.ts` (cliente HTTP con timeouts, nunca lanza), selección de backend en `src/voice/voiceBackend.ts` y la pulsación en `src/hooks/useVoice.ts`.
+
+## Cómo funciona el backend `vozlab`
 
 - Captura de micrófono: la de siempre (`src/services/voice.ts`: módulo nativo, `arecord` o SoX), PCM16 mono a 16 kHz.
 - Transporte: `src/services/vozLabSTT.ts`, con la misma interfaz que el cliente de Anthropic (`connectVoiceStream` despacha según el backend), así que `useVoice.ts` no cambia de flujo. Protocolo de `ws://127.0.0.1:8772/v1/stt` (`apps/voz_lab/ws.py`): un mensaje `config` (`language`, `model`, `partial_ms`, `hotwords` opcional), audio binario, `{"type":"end"}` por cada turno; el servidor contesta `partial` (el texto entero del turno hasta ahora) y `final`.
@@ -14,7 +25,8 @@ El dictado por voz (mantener `Espacio` pulsado, push-to-talk) usa por defecto el
 
 | Variable | Por defecto | Efecto |
 |---|---|---|
-| `EMBERH_VOICE_BACKEND` | `vozlab` | `anthropic` vuelve al `voice_stream` de claude.ai (exige OAuth y el kill-switch de GrowthBook). |
+| `FNHARNESS_VOICE_BACKEND` (alias antiguo `EMBERH_VOICE_BACKEND`) | `chati` | `vozlab` captura el micrófono y transcribe con voz_lab como antes; `anthropic` usa el `voice_stream` de claude.ai (exige OAuth y el kill-switch de GrowthBook). |
+| `CHATI_PORT` | `8790` | Puerto loopback de Chati para el backend `chati`. |
 | `EMBERH_VOICE_STT_WS` | `ws://127.0.0.1:8772/v1/stt` | URL del WebSocket de STT. |
 | `EMBERH_VOICE_STT_MODEL` | `whisper_turbo` | Modelo que se pide a voz_lab. |
 | `EMBERH_VOICE_LANGUAGE` | idioma de los ajustes si hay uno, si no `es` | Idioma del dictado. |
