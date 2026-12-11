@@ -8,16 +8,28 @@
  * before closing. The message is enqueued as a meta prompt wrapped in
  * `<cross-session-message from="...">`, which the receiver drains at its next
  * tool round (or starts a turn with, when idle).
+ *
+ * Same framing for the other request types: `control` (session settings, see
+ * sessionConfig.ts) and `dictation` (an external process types into the prompt,
+ * see externalDictation.ts and docs/EXTERNAL_DICTATION.md).
  */
 import { chmodSync, mkdirSync, unlinkSync } from 'fs'
 import { createServer, type Server, type Socket } from 'net'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { getSessionId } from '../bootstrap/state.js'
+import { getLastFocusInAt, getTerminalFocusState } from '../ink/terminal-focus-state.js'
 import { CROSS_SESSION_MESSAGE_TAG } from '../constants/xml.js'
 import { registerCleanup } from './cleanupRegistry.js'
 import { logForDebugging } from './debug.js'
+import { getCwd } from './cwd.js'
 import { errorMessage } from './errors.js'
+import {
+  type DictationReply,
+  type DictationRequest,
+  externalDictation,
+  parseDictationRequest,
+} from './externalDictation.js'
 import { enqueue } from './messageQueueManager.js'
 import { appendPeerLog, channelFor, isCyberSession } from './peerLog.js'
 import {
@@ -111,7 +123,7 @@ export function wrapCrossSessionMessage(msg: UdsInboundMessage): string {
 }
 
 /** Validate a decoded request; returns the message or an error string. */
-export function parseInboundRequest(raw: string): UdsInboundMessage | UdsControlRequest | string {
+export function parseInboundRequest(raw: string): UdsInboundMessage | UdsControlRequest | DictationRequest | string {
   let data: unknown
   try {
     data = JSON.parse(raw)
@@ -124,6 +136,7 @@ export function parseInboundRequest(raw: string): UdsInboundMessage | UdsControl
     if (typeof d.op !== 'string' || d.op.length === 0) return 'op must be a non-empty string'
     return { type: 'control', op: d.op, value: d.value, from: typeof d.from === 'string' ? d.from : undefined }
   }
+  if (d.type === 'dictation') return parseDictationRequest(d)
   if (d.type !== 'message') return `unsupported type: ${String(d.type)}`
   if (typeof d.text !== 'string' || d.text.trim().length === 0) {
     return 'text must be a non-empty string'
@@ -190,10 +203,33 @@ export async function handleControlRequest(req: UdsControlRequest): Promise<UdsC
   return { ok: r.ok, applied: r.applied, needsConfirm: r.needsConfirm, error: r.error, from: r.from, to: r.to }
 }
 
+/**
+ * Atiende una petición de dictado externo. `status` además informa del foco de
+ * la terminal para que quien dicta elija la sesión que tiene la persona delante:
+ * `focused` (false solo si la terminal avisó de que perdió el foco; `focusState`
+ * distingue `unknown` cuando no hay avisos) y `focusedAt` (ms epoch del último
+ * FocusIn, para desempatar entre sesiones).
+ */
+export function handleDictationRequest(req: DictationRequest): DictationReply {
+  if (process.env.FNHARNESS_DICTATION === '0') return { ok: false, error: 'dictation disabled (FNHARNESS_DICTATION=0)' }
+  const reply = externalDictation.handle(req)
+  if (req.op !== 'status') return reply
+  const focusState = getTerminalFocusState()
+  return {
+    ...reply,
+    focused: focusState !== 'blurred',
+    focusState,
+    focusedAt: getLastFocusInAt(),
+    pid: process.pid,
+    sessionId: getSessionId(),
+    cwd: getCwd(),
+  }
+}
+
 function handleConnection(conn: Socket): void {
   let buf = ''
   let done = false
-  const reply = (payload: { ok: boolean; error?: string } & Partial<UdsControlReply>) => {
+  const reply = (payload: { ok: boolean; error?: string } & Partial<UdsControlReply> & Record<string, unknown>) => {
     if (done) return
     done = true
     conn.end(JSON.stringify(payload) + '\n')
@@ -213,6 +249,14 @@ function handleConnection(conn: Socket): void {
     const parsed = parseInboundRequest(buf.slice(0, nl))
     if (typeof parsed === 'string') {
       reply({ ok: false, error: parsed })
+      return
+    }
+    if (parsed.type === 'dictation') {
+      try {
+        reply(handleDictationRequest(parsed))
+      } catch (e) {
+        reply({ ok: false, error: errorMessage(e) })
+      }
       return
     }
     if (parsed.type === 'control') {
