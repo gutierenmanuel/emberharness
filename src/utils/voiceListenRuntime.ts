@@ -6,7 +6,9 @@
  * prints JSONL on stdout, one JSON object per line:
  *
  *   {"type":"ready"}
- *   {"type":"speech_start","mic":"omi","t0":...}
+ *   {"type":"speech_start","mic":"omi","t0":...,"row_id":"...","barge":true,"barge_reason":"persona"}   (a chunk of the
+ *    person's voice arrived; `barge:false` = late final of something said before the assistant started talking, or a
+ *    doubtful voice: it must NOT cut the spoken output; no `barge` field = old child = cut as before)
  *   {"type":"fragment","text":"...","mic":"omi","t0":...,"t1":...,"block_id":"r1"}   (one chunk of the person's speech,
  *    the moment the child sees it, before the phrase closes: shown live above the input, see voiceLiveState.ts)
  *   {"type":"partial","text":"...","stable_len":12,"mic":"omi","turn":"1:7"}   (transcriptor_vivo, several per second:
@@ -41,6 +43,7 @@ import type { QueuedCommand } from '../types/textInputTypes.js'
 import { logForDebugging } from './debug.js'
 import { enqueue as realEnqueue, getCommandQueue, remove as removeQueued } from './messageQueueManager.js'
 import { sanitizeMic, type VoiceOrigin } from './voiceOrigin.js'
+import { voiceTrace } from './voiceTrace.js'
 import { createVoiceInputBridge, type VoiceInputBridge } from './voiceInputBridge.js'
 import {
   voiceLiveDiscard,
@@ -63,7 +66,7 @@ export const MAX_UTTERANCE_CHARS = 8000
 
 export type VoiceEvent =
   | { type: 'ready' }
-  | { type: 'speech_start'; mic: string; t0?: number }
+  | { type: 'speech_start'; mic: string; t0?: number; rowId?: string; barge?: boolean; bargeReason?: string }
   | { type: 'fragment'; text: string; mic: string; t0?: number; t1?: number; blockId?: string | number }
   | { type: 'partial'; text: string; stableLen: number; mic: string; turn: string }
   | { type: 'partial_end'; mic: string; turn: string | null; kept: boolean; all?: boolean }
@@ -79,6 +82,9 @@ export type VoiceEvent =
     }
   | { type: 'focus'; target: string; label: string }
   | { type: 'routed'; target: string; label: string }
+
+/** What the `speech_start` callback / barge-in handler receives. `barge === false`: do not cut the spoken output. */
+export type SpeechStartInfo = { mic: string; t0?: number; barge?: boolean; bargeReason?: string }
 
 /** Where the person's voice goes ("enfoca a <destino>"): `self` = this session. Never what was said. */
 export type VoiceFocus = { target: string; label: string }
@@ -106,7 +112,14 @@ export function parseVoiceLine(line: string): VoiceEvent | null {
     case 'ready':
       return { type: 'ready' }
     case 'speech_start':
-      return { type: 'speech_start', mic: sanitizeMic(r.mic), t0: num(r.t0) }
+      return {
+        type: 'speech_start',
+        mic: sanitizeMic(r.mic),
+        t0: num(r.t0),
+        ...(typeof r.row_id === 'string' || typeof r.row_id === 'number' ? { rowId: String(r.row_id).slice(0, 64) } : {}),
+        ...(typeof r.barge === 'boolean' ? { barge: r.barge } : {}),
+        ...(typeof r.barge_reason === 'string' ? { bargeReason: focusField(r.barge_reason) } : {}),
+      }
     case 'fragment': {
       if (typeof r.text !== 'string') return null
       const text = r.text.trim().slice(0, MAX_UTTERANCE_CHARS)
@@ -301,7 +314,7 @@ export type VoiceListenOptions = {
   enqueue?: (cmd: QueuedCommand) => void
   /** Queue access used to glue consecutive utterances into one voice message while it waits. */
   queue?: VoiceQueueAccess
-  onSpeechStart?: (e: { mic: string; t0?: number }) => void
+  onSpeechStart?: (e: SpeechStartInfo) => void
   /** A chunk of the person's speech arrived (live text); counters only. */
   onFragment?: (e: { mic: string; chars: number }) => void
   /** Called after the command was enqueued (e.g. to wake the queue processor). */
@@ -415,7 +428,8 @@ export function createVoiceListener(opts: VoiceListenOptions = {}): VoiceListene
         log('[voice] hijo listo')
       } else if (ev.type === 'speech_start') {
         speaking = true
-        opts.onSpeechStart?.({ mic: ev.mic, t0: ev.t0 })
+        voiceTrace('speech_start_recv', ev.rowId, { mic: ev.mic, barge: ev.barge ?? null, reason: ev.bargeReason ?? null })
+        opts.onSpeechStart?.({ mic: ev.mic, t0: ev.t0, barge: ev.barge, bargeReason: ev.bargeReason })
       } else if (ev.type === 'fragment') {
         voiceLiveFragment({ text: ev.text, mic: ev.mic, blockId: ev.blockId })
         opts.onFragment?.({ mic: ev.mic, chars: ev.text.length })
@@ -438,6 +452,7 @@ export function createVoiceListener(opts: VoiceListenOptions = {}): VoiceListene
       } else {
         utterances += 1
         speaking = false
+        voiceTrace('voice_utterance_recv', undefined, { chars: ev.text.length, mic: ev.mic, fragments: ev.fragments ?? null })
         lastMic = ev.mic
         lastAt = Date.now()
         if (bridge?.takenOver()) {
@@ -572,7 +587,7 @@ export function createVoiceListener(opts: VoiceListenOptions = {}): VoiceListene
 // ── process-wide instance ────────────────────────────────────────────────
 
 let active: VoiceListener | null = null
-let speechStartHandler: ((e: { mic: string; t0?: number }) => void) | undefined
+let speechStartHandler: ((e: SpeechStartInfo) => void) | undefined
 let stopHandler: (() => void) | undefined
 
 /** Registers a hook run when listening stops (the spoken output cancels what is queued). */
@@ -596,7 +611,7 @@ export function voiceListenActive(): boolean {
 }
 
 /** Registers the (future) barge-in hook; called on every `speech_start`. */
-export function setSpeechStartHandler(fn: ((e: { mic: string; t0?: number }) => void) | undefined): void {
+export function setSpeechStartHandler(fn: ((e: SpeechStartInfo) => void) | undefined): void {
   speechStartHandler = fn
 }
 

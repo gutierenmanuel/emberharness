@@ -11,7 +11,12 @@
  *
  * - Barge-in: when the voice child reports `speech_start`, `--cancel` cuts
  *   what is playing and empties the queue (registered through
- *   `setSpeechStartHandler`, see `installVoiceSpeak`).
+ *   `setSpeechStartHandler`, see `installVoiceSpeak`). A `speech_start` with
+ *   `barge: false` (late final of something said before the assistant started,
+ *   or a doubtful voice) is ignored. A barge-in only closes the blocks that
+ *   already spoke something; a block that is still being generated and has not
+ *   said a word stays alive, so a false cut never leaves the answer mute.
+ *   `/escucha off` (reason `escucha_off`) closes everything.
  * - Anti-echo: after queueing each utterance or chunk, `noteSpoken(text)`
  *   tells the listener what the assistant is saying so it does not hear
  *   itself. The listener (`stream_voice_dictation.py`) keeps discarding it
@@ -51,7 +56,14 @@ import { logForDebugging } from './debug.js'
 import { getSessionId } from '../bootstrap/state.js'
 import { getOwnSessionAlias } from './peerAlias.js'
 import { isVoiceOrigin, unwrapVoiceText } from './voiceOrigin.js'
-import { noteSpoken as realNoteSpoken, setSpeechStartHandler, setStopHandler, voiceListenActive } from './voiceListenRuntime.js'
+import {
+  noteSpoken as realNoteSpoken,
+  setSpeechStartHandler,
+  setStopHandler,
+  voiceListenActive,
+  type SpeechStartInfo,
+} from './voiceListenRuntime.js'
+import { voiceTrace } from './voiceTrace.js'
 
 const REGISTRY_ROOT = process.env.FN_REGISTRY_ROOT ?? join(homedir(), 'fn_registry')
 const PY = join(REGISTRY_ROOT, 'python/.venv/bin/python3')
@@ -356,11 +368,17 @@ export type SayOptions = {
   fin?: boolean
 }
 
+/** Why the queue is cut: the person talked over it, or listening was turned off. */
+export type BargeReason = 'barge_in' | 'escucha_off'
+
+/** Voice trace writer (`voiceTrace`); injectable so tests can look at the events. */
+export type VoiceTraceFn = (ev: string, corr?: string, fields?: Record<string, unknown>) => void
+
 export type SpeechQueue = {
   /** Queues one utterance (priority `respuesta`). Resolves when handed over; never rejects. */
   say: (text: string, opts?: SayOptions) => Promise<void> | void
   /** Barge-in: cuts what plays and empties the queue. */
-  cancel: () => Promise<void> | void
+  cancel: (motivo?: BargeReason) => Promise<void> | void
 }
 
 export type VoiceSpeakerOptions = {
@@ -370,6 +388,7 @@ export type VoiceSpeakerOptions = {
   /** Speak mode (`hablar`); default reads voces.json (cached for a couple of seconds). */
   mode?: () => SpeakMode
   log?: (msg: string) => void
+  trace?: VoiceTraceFn
 }
 
 export type VoiceSpeaker = {
@@ -379,8 +398,8 @@ export type VoiceSpeaker = {
   onDelta: (msgId: string, index: number, text: string) => number
   /** Streaming: block `index` of `msgId` ended; the rest of its first paragraph goes out. Returns chunks queued. */
   onBlockEnd: (msgId: string, index: number) => number
-  /** Barge-in. */
-  bargeIn: () => void
+  /** Barge-in (`barge_in`) or listening off (`escucha_off`, closes every block). */
+  bargeIn: (reason?: BargeReason, mic?: string) => void
 }
 
 /** `readSpeakMode` with a short cache: the delta hook asks on every block, the file is read rarely. */
@@ -403,6 +422,7 @@ export function createVoiceSpeaker(opts: VoiceSpeakerOptions = {}): VoiceSpeaker
   const enabled = opts.enabled ?? voiceListenActive
   const log = opts.log ?? logForDebugging
   const mode = opts.mode ?? cachedSpeakMode()
+  const trace = opts.trace ?? voiceTrace
   /** The last human message of the transcript came by voice and asks for an answer. */
   let voicePermit = false
   /** The last human message of the transcript came by voice. */
@@ -444,6 +464,7 @@ export function createVoiceSpeaker(opts: VoiceSpeakerOptions = {}): VoiceSpeaker
       sayChunk(text, { stream: key, fin })
       s.sent += 1
       log(`[voice-speak] trozo #${s.sent} (${text.length} car.)${fin ? ' fin' : ''}`)
+      trace('speak_chunk', key, { chars: text.length, fin })
     })
     if (s.st.done) {
       remember(doneKeys, key)
@@ -505,17 +526,24 @@ export function createVoiceSpeaker(opts: VoiceSpeakerOptions = {}): VoiceSpeaker
       }
       return n
     },
-    bargeIn() {
-      if (!enabled()) return
+    bargeIn(reason = 'barge_in', mic) {
+      // `/escucha off` runs this after the listener is already gone, so it cannot depend on `enabled()`.
+      if (!enabled() && reason !== 'escucha_off') return
       generation += 1
-      // The person talks over: the rest of the blocks being streamed is not spoken.
+      // The person talks over: the rest of the blocks that already spoke is not spoken. A block still being generated
+      // that has not sent a single chunk keeps going (otherwise a false cut would leave the answer mute); listening
+      // off closes everything.
+      let closed = 0
       for (const [key, s] of streams) {
+        if (reason !== 'escucha_off' && s.sent === 0) continue
         s.st.done = true
         remember(doneKeys, key)
+        streams.delete(key)
+        closed += 1
       }
-      streams.clear()
-      void Promise.resolve(queue.cancel()).catch(() => {})
-      log('[voice-speak] barge-in')
+      trace('barge_in', undefined, { reason, mic: mic ?? null, closed, kept: streams.size })
+      void Promise.resolve(queue.cancel(reason)).catch(() => {})
+      log(`[voice-speak] barge-in (${reason})`)
     },
   }
 }
@@ -551,6 +579,8 @@ export type ProcessQueueOptions = {
   pid?: number
   /** Session id, read on every say (survives --resume, unlike the random alias): the queue recognises the main session by it. */
   getSessionId?: () => string | undefined
+  /** Voice trace writer; default `voiceTrace`. */
+  trace?: VoiceTraceFn
 }
 
 /**
@@ -571,6 +601,7 @@ export function speakerFlags(opts: ProcessQueueOptions = {}): string[] {
 }
 
 export function createProcessQueue(spawnFn: SpawnFn = nodeSpawn, qopts: ProcessQueueOptions = {}): SpeechQueue {
+  const trace = qopts.trace ?? voiceTrace
   let alive: Promise<void> | null = null
   let chain: Promise<void> = Promise.resolve()
 
@@ -599,13 +630,26 @@ export function createProcessQueue(spawnFn: SpawnFn = nodeSpawn, qopts: ProcessQ
       const extra = opts.stream ? ['--stream', opts.stream, ...(opts.fin ? ['--fin'] : [])] : []
       const job = chain.then(async () => {
         await ensureAlive()
-        await run(spawnFn, [...ENQUEUE_SPEECH_ARGV, ...speakerFlags(qopts), '--prioridad', 'respuesta', ...extra, '--', text])
+        const t0 = Date.now()
+        const code = await run(spawnFn, [
+          ...ENQUEUE_SPEECH_ARGV,
+          ...speakerFlags(qopts),
+          '--prioridad',
+          'respuesta',
+          ...extra,
+          '--',
+          text,
+        ])
+        trace('say_sent', opts.stream, { code, ms: Date.now() - t0, chars: text.length, fin: opts.fin === true })
       })
       chain = job.catch(() => {})
       return job
     },
-    cancel() {
-      return run(spawnFn, [...ENQUEUE_SPEECH_ARGV, '--cancel']).then(() => {})
+    cancel(motivo) {
+      const t0 = Date.now()
+      return run(spawnFn, [...ENQUEUE_SPEECH_ARGV, '--cancel', ...(motivo ? ['--motivo', motivo] : [])]).then(code => {
+        trace('cancel_sent', undefined, { motivo: motivo ?? null, code, ms: Date.now() - t0 })
+      })
     },
   }
 }
@@ -628,10 +672,17 @@ export function voiceSpeakEntry(entry: Record<string, unknown>): void {
   }
 }
 
+/** Last message id whose first text delta was traced (`model_first_token`). */
+let firstTokenMsg = ''
+
 /** Streaming hook (claude.ts, main thread only): one text delta. No-op without the flag. */
 export function voiceSpeakDelta(msgId: string | undefined, index: number, text: string): void {
   if (!voiceListenActive() || !msgId) return
   try {
+    if (firstTokenMsg !== msgId) {
+      firstTokenMsg = msgId
+      voiceTrace('model_first_token', msgId, { index })
+    }
     speaker().onDelta(msgId, index, text)
   } catch (e) {
     logForDebugging(`[voice-speak] error: ${(e as Error).name}`)
@@ -648,10 +699,22 @@ export function voiceSpeakBlockEnd(msgId: string | undefined, index: number): vo
   }
 }
 
+/**
+ * What a `speech_start` from the voice child does: cut the spoken output, unless the child itself says it is not a real
+ * interruption (`barge === false`). A child without the field (old one) keeps cutting as before.
+ */
+export function handleSpeechStart(sp: VoiceSpeaker, e: SpeechStartInfo, trace: VoiceTraceFn = voiceTrace): void {
+  if (e.barge === false) {
+    trace('barge_in_ignored', undefined, { reason: e.bargeReason ?? null, mic: e.mic })
+    return
+  }
+  sp.bargeIn('barge_in', e.mic)
+}
+
 /** Hooks barge-in to the listener's `speech_start`. Returns the uninstall function. */
 export function installVoiceSpeak(): () => void {
-  setSpeechStartHandler(() => speaker().bargeIn())
-  setStopHandler(() => speaker().bargeIn()) // /escucha off: silence whatever is still queued
+  setSpeechStartHandler(e => handleSpeechStart(speaker(), e))
+  setStopHandler(() => speaker().bargeIn('escucha_off')) // /escucha off: silence whatever is still queued
   return () => {
     setSpeechStartHandler(undefined)
     setStopHandler(undefined)
