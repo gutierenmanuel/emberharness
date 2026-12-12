@@ -623,7 +623,64 @@ export function startVoiceListen(opts: VoiceListenOptions = {}): VoiceStartResul
   return r
 }
 
+/** Default wait for the voice lock at boot: FNHARNESS_VOICE_LOCK_WAIT_MS or two minutes. */
+export function bootLockWaitMs(): number {
+  const n = Number.parseInt(process.env.FNHARNESS_VOICE_LOCK_WAIT_MS ?? '', 10)
+  return Number.isFinite(n) && n >= 0 ? n : 120_000
+}
+
+/**
+ * Boot-time start that tolerates a lock still held by another session. A session
+ * relaunched with `--resume` (restart_fnharness_session_with_voice) comes up while
+ * the old one is still alive and listening; the old one only gets SIGTERM after
+ * the new one exists. Without retrying, the new session found the lock taken and
+ * never listened. While `start` answers `locked`, it is retried every
+ * `intervalMs` until `waitMs` runs out. Returns a cancel function (unmount).
+ */
+export function retryVoiceStartWhileLocked(
+  start: () => VoiceStartResult,
+  opts: { waitMs?: number; intervalMs?: number; log?: (msg: string) => void; onDone?: (r: VoiceStartResult) => void } = {},
+): () => void {
+  const waitMs = opts.waitMs ?? bootLockWaitMs()
+  const intervalMs = opts.intervalMs ?? 1000
+  const log = opts.log ?? logForDebugging
+  const deadline = Date.now() + waitMs
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let cancelled = false
+  const attempt = (): void => {
+    timer = null
+    if (cancelled) return
+    const r = start()
+    if (r.started || r.reason !== 'locked' || Date.now() >= deadline) {
+      if (!r.started && r.reason === 'locked') log(`[voice] el lock sigue tomado tras ${waitMs} ms: esta sesión no escucha`)
+      else if (r.started) log('[voice] escucha activa')
+      opts.onDone?.(r)
+      return
+    }
+    timer = setTimeout(attempt, intervalMs)
+    timer.unref?.()
+  }
+  attempt()
+  return () => {
+    cancelled = true
+    if (timer) clearTimeout(timer)
+    timer = null
+  }
+}
+
+let bootRetryCancel: (() => void) | null = null
+
+/** Boot start (FNHARNESS_VOICE_LISTEN=1): waits for the lock; `/escucha off` (stopVoiceListen) cancels the wait. */
+export function startVoiceListenAtBoot(opts: VoiceListenOptions = {}): () => void {
+  bootRetryCancel?.()
+  const cancel = retryVoiceStartWhileLocked(() => startVoiceListen(opts))
+  bootRetryCancel = cancel
+  return cancel
+}
+
 export function stopVoiceListen(): void {
+  bootRetryCancel?.()
+  bootRetryCancel = null
   const wasActive = active !== null
   active?.stop()
   active = null
