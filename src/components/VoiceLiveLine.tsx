@@ -13,10 +13,12 @@ import { isVoiceOrigin } from '../utils/voiceOrigin.js'
 
 /**
  * One line right above the prompt input with the state of the voice, while
- * listening is on: listening / dictating (live text of the chunks so far) /
- * sent / queued (a voice message waiting for the running tool to finish).
- * Nothing is rendered when listening is off. It never touches the prompt
- * buffer, so whatever the person is typing stays untouched.
+ * listening is on: listening / dictating / sent / queued (a voice message
+ * waiting for the running tool to finish) / kept (the person typed over the
+ * voice text, it stays in the prompt as theirs). The live text itself goes
+ * INSIDE the prompt when it was empty (voiceInputBridge.ts); this line only
+ * shows it (confirmed normal, provisional dim) when the person was typing, so
+ * their text is never overwritten. Nothing is rendered when listening is off.
  */
 function VoiceLiveLineImpl(): React.ReactNode {
   const live = useSyncExternalStore(subscribeVoiceLive, getVoiceLive)
@@ -39,8 +41,16 @@ function VoiceLiveLineImpl(): React.ReactNode {
         <Text wrap="truncate-start">
           <Text color="cyan">🎙 dictando… </Text>
           <Text>{v.text}</Text>
+          {v.provisional ? <Text dimColor>{v.text ? ' ' : ''}{v.provisional}</Text> : null}
           {v.waiting > 0 ? <Text dimColor> (+{v.waiting} en cola)</Text> : null}
         </Text>
+      ) : v.kind === 'in-prompt' ? (
+        <Text>
+          <Text color="cyan">🎙 dictando en el prompt</Text>
+          <Text dimColor> · se envía al hacer pausa{v.waiting > 0 ? ` (+${v.waiting} en cola)` : ''}</Text>
+        </Text>
+      ) : v.kind === 'kept' ? (
+        <Text color="yellow">🎙 escribiste encima: la frase se queda en tu prompt y la envías tú</Text>
       ) : v.kind === 'queued' ? (
         <Text color="yellow">
           🎙 en cola ({v.waiting}): se envía al acabar la herramienta en curso

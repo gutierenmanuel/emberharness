@@ -28,10 +28,12 @@
  * The transcript hook (v1) stays as the fallback for messages that did not
  * stream; a message that streamed is never spoken twice.
  *
- * Who is answered (`hablar` in ~/.config/fnharness/voces.json): "preguntas"
- * (default) speaks only when the last human message of the transcript came by
- * voice AND asks for an answer (`wantsSpokenReply`); "siempre" speaks every
- * answer; "nunca" never. The decision is per turn: every human user entry of
+ * Who is answered (`hablar` in ~/.config/fnharness/voces.json): "voz"
+ * (default since 2026-12-12) speaks every answer whose last human message came
+ * by voice; "preguntas" only when that voice message also asks for an answer
+ * (`wantsSpokenReply`; it left most voice answers silent, because orders like
+ * «graba 30 s del Omi» are not questions); "siempre" speaks every answer;
+ * "nunca" never. The decision is per turn: every human user entry of
  * the main transcript (voice origin or keyboard) renews it, so a message typed
  * after a voice one revokes the permission.
  *
@@ -124,9 +126,9 @@ export function pickSpokenText(block: string): string | null {
 // ── who is answered (pure + config) ──────────────────────────────────────
 
 /** `hablar` key of voces.json: when this session may speak its answers. */
-export type SpeakMode = 'preguntas' | 'siempre' | 'nunca'
+export type SpeakMode = 'voz' | 'preguntas' | 'siempre' | 'nunca'
 
-export const DEFAULT_SPEAK_MODE: SpeakMode = 'preguntas'
+export const DEFAULT_SPEAK_MODE: SpeakMode = 'voz'
 
 export function defaultVocesPath(): string {
   return join(homedir(), '.config', 'fnharness', 'voces.json')
@@ -134,7 +136,7 @@ export function defaultVocesPath(): string {
 
 /**
  * Reads only the `hablar` key of voces.json. Tolerant: a missing file, bad
- * JSON or an unknown value gives the default ("preguntas"). The other keys
+ * JSON or an unknown value gives the default ("voz"). The other keys
  * (principal, voces, decir_nombre) belong to the speech queue, not to this module.
  */
 export function readSpeakMode(path: string = defaultVocesPath()): SpeakMode {
@@ -143,7 +145,7 @@ export function readSpeakMode(path: string = defaultVocesPath()): SpeakMode {
     const v = o && typeof o === 'object' ? (o as Record<string, unknown>).hablar : undefined
     if (typeof v === 'string') {
       const k = v.trim().toLowerCase()
-      if (k === 'preguntas' || k === 'siempre' || k === 'nunca') return k
+      if (k === 'voz' || k === 'preguntas' || k === 'siempre' || k === 'nunca') return k
     }
   } catch {}
   return DEFAULT_SPEAK_MODE
@@ -403,9 +405,11 @@ export function createVoiceSpeaker(opts: VoiceSpeakerOptions = {}): VoiceSpeaker
   const mode = opts.mode ?? cachedSpeakMode()
   /** The last human message of the transcript came by voice and asks for an answer. */
   let voicePermit = false
+  /** The last human message of the transcript came by voice. */
+  let lastVoice = false
   const allowed = (): boolean => {
     const m = mode()
-    return m === 'siempre' || (m === 'preguntas' && voicePermit)
+    return m === 'siempre' || (m === 'voz' && lastVoice) || (m === 'preguntas' && voicePermit)
   }
   const seen = new Set<string>()
   /** Message ids that streamed: the transcript hook must not speak them again. */
@@ -476,7 +480,8 @@ export function createVoiceSpeaker(opts: VoiceSpeakerOptions = {}): VoiceSpeaker
       const turn = humanUserTurn(entry)
       if (turn) {
         // Every human message renews the permission: a typed one after a voice one revokes it.
-        voicePermit = turn.origin === 'voice' && wantsSpokenReply(turn.text)
+        lastVoice = turn.origin === 'voice'
+        voicePermit = lastVoice && wantsSpokenReply(turn.text)
         log(`[voice-speak] turno ${turn.origin}${voicePermit ? ' con pregunta' : ''}`)
         return 0
       }
