@@ -113,7 +113,8 @@ import { getContextWindowForModel } from './utils/context.js';
 import { loadConversationForResume } from './utils/conversationRecovery.js';
 import { buildDeepLinkBanner } from './utils/deepLink/banner.js';
 import { parseAutoCompactArg, setAutoCompactOverride } from './services/compact/autoCompactOverride.js';
-import { hasNodeOption, isBareMode, isSafeMode, isEnvTruthy, isInProtectedNamespace } from './utils/envUtils.js';
+import { hasNodeOption, isBareMode, isSafeMode, isEnvTruthy, isInProtectedNamespace, getClaudeConfigHomeDir } from './utils/envUtils.js';
+import { resolveResumeAlias, looksLikeAlias, formatUnknownAlias } from './utils/sessionAliasResume.js';
 import { refreshExampleCommands } from './utils/exampleCommands.js';
 import type { FpsMetrics } from './utils/fpsTracker.js';
 import { getWorktreePaths } from './utils/getWorktreePaths.js';
@@ -3506,8 +3507,19 @@ async function run(): Promise<CommanderCommand> {
             matchedLog = matches[0]!;
             maybeSessionId = getSessionIdFromLog(matchedLog) ?? null;
           } else {
-            // No match or multiple matches - use as search term for picker
-            searchTerm = trimmedValue;
+            // Not a custom title: maybe a spoken session alias ("pulpo verde"), which resumes the
+            // most recent session that carried it. An alias-shaped value that matches nothing is an
+            // error listing the recent aliases; any other text stays a picker search term.
+            const aliasHit = resolveResumeAlias(trimmedValue, getClaudeConfigHomeDir());
+            if (aliasHit.kind === 'ok') {
+              maybeSessionId = aliasHit.sessionId;
+              process.stderr.write(chalk.dim(`Reanudando «${aliasHit.alias}» (${aliasHit.sessionId})\n`));
+            } else if (looksLikeAlias(trimmedValue)) {
+              return await exitWithError(root, formatUnknownAlias(trimmedValue, aliasHit.available), () => gracefulShutdown(1));
+            } else {
+              // No match or multiple matches - use as search term for picker
+              searchTerm = trimmedValue;
+            }
           }
         }
       }

@@ -648,8 +648,8 @@ if [ -n "$SESSION_ID" ]; then
     SESSION_COLOR=""
     if [ -f "$ALIAS_SCRIPT" ]; then
         # --color anade "\t#RRGGBB"; si el script es anterior y no lo conoce, se reintenta sin el.
-        SESSION_ALIAS=$(timeout 2 "$ALIAS_PY" "$ALIAS_SCRIPT" --color --from-pid $$ 2>/dev/null)
-        [ -z "$SESSION_ALIAS" ] && SESSION_ALIAS=$(timeout 2 "$ALIAS_PY" "$ALIAS_SCRIPT" --from-pid $$ 2>/dev/null)
+        SESSION_ALIAS=$(FNH_SESSION_ID="$SESSION_ID" timeout 2 "$ALIAS_PY" "$ALIAS_SCRIPT" --color --from-pid $$ 2>/dev/null)
+        [ -z "$SESSION_ALIAS" ] && SESSION_ALIAS=$(FNH_SESSION_ID="$SESSION_ID" timeout 2 "$ALIAS_PY" "$ALIAS_SCRIPT" --from-pid $$ 2>/dev/null)
         case "$SESSION_ALIAS" in
             *$'\t'*) SESSION_COLOR="${SESSION_ALIAS#*$'\t'}"; SESSION_ALIAS="${SESSION_ALIAS%%$'\t'*}" ;;
         esac
