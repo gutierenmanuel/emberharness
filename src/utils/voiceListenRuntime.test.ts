@@ -55,6 +55,16 @@ describe('parseVoiceLine', () => {
       mic: 'omi',
       fragments: 3,
     })
+    expect(parseVoiceLine('{"type":"speech_start","mic":"omi","t0":1,"row_id":"r7","barge":false,"barge_reason":"score_bajo"}')).toEqual({
+      type: 'speech_start',
+      mic: 'omi',
+      t0: 1,
+      rowId: 'r7',
+      barge: false,
+      bargeReason: 'score_bajo',
+    })
+    // barge that is not a boolean is ignored (old/odd child = cut as before)
+    expect(parseVoiceLine('{"type":"speech_start","mic":"omi","barge":"no"}')).not.toHaveProperty('barge')
     expect(parseVoiceLine('no es json')).toBeNull()
     expect(parseVoiceLine('{roto')).toBeNull()
     expect(parseVoiceLine('{"type":"utterance","text":"   "}')).toBeNull()
@@ -156,6 +166,47 @@ time.sleep(5)
     expect(getCommandQueue().map(c => c.value)).toEqual(['y otra'])
     expect(l.status().glued).toBe(1)
     l.stop()
+  })
+})
+
+describe('speech_start con barge', () => {
+  test('el callback recibe barge y motivo, y la traza de fnharness recoge speech_start_recv y voice_utterance_recv sin texto', async () => {
+    clearCommandQueue()
+    const prev = process.env.FN_VOICE_TRACE_DIR
+    process.env.FN_VOICE_TRACE_DIR = join(dir, 'traza')
+    try {
+      const cmd = script(`
+import json
+print(json.dumps({"type":"ready"}), flush=True)
+print(json.dumps({"type":"speech_start","mic":"omi","row_id":"r9","barge":False,"barge_reason":"voz_anterior_a_la_locucion"}), flush=True)
+print(json.dumps({"type":"speech_start","mic":"omi"}), flush=True)
+print(json.dumps({"type":"utterance","text":"${SECRET}","mic":"omi","fragments":1}), flush=True)
+import time; time.sleep(5)
+`)
+      const got: Array<[boolean | undefined, string | undefined]> = []
+      const l = createVoiceListener({
+        cmd,
+        lockPath: join(dir, 'b.lock'),
+        log: () => {},
+        onSpeechStart: e => got.push([e.barge, e.bargeReason]),
+      })
+      expect(l.start()).toEqual({ started: true })
+      await until(() => getCommandQueue().length >= 1)
+      l.stop()
+      expect(got).toEqual([
+        [false, 'voz_anterior_a_la_locucion'],
+        [undefined, undefined],
+      ])
+      const raw = readFileSync(join(dir, 'traza', 'fnharness.jsonl'), 'utf8')
+      const evs = raw.trim().split('\n').map(x => JSON.parse(x))
+      expect(evs.map(e => e.ev)).toEqual(['speech_start_recv', 'speech_start_recv', 'voice_utterance_recv'])
+      expect(evs[0]).toMatchObject({ corr: 'r9', barge: false, reason: 'voz_anterior_a_la_locucion', mic: 'omi' })
+      expect(evs[2]).toMatchObject({ chars: SECRET.length, mic: 'omi' })
+      expect(raw).not.toContain(SECRET)
+    } finally {
+      if (prev === undefined) delete process.env.FN_VOICE_TRACE_DIR
+      else process.env.FN_VOICE_TRACE_DIR = prev
+    }
   })
 })
 

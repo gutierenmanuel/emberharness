@@ -8,6 +8,7 @@ import {
   assistantTextBlocks,
   createProcessQueue,
   createVoiceSpeaker,
+  handleSpeechStart,
   humanUserTurn,
   newSpokenStream,
   pickSpokenText,
@@ -15,6 +16,7 @@ import {
   speakerFlags,
   takeSpokenChunks,
   wantsSpokenReply,
+  type BargeReason,
   type SayOptions,
   type SpeakMode,
   type SpeechQueue,
@@ -522,5 +524,119 @@ describe('alias de la sesión hacia la cola', () => {
       '--alias',
       'buho rosa',
     ])
+  })
+})
+
+// ── false barge-in: the answer must not go mute ──────────────────────────
+
+type TraceCall = { ev: string; corr?: string; fields?: Record<string, unknown> }
+
+function fakesTraced() {
+  const said: string[] = []
+  const cancels: Array<BargeReason | undefined> = []
+  const calls: TraceCall[] = []
+  const queue: SpeechQueue = {
+    say: t => void said.push(t),
+    cancel: m => void cancels.push(m),
+  }
+  const speaker = createVoiceSpeaker({
+    queue,
+    noteSpoken: () => true,
+    enabled: () => true,
+    mode: () => 'siempre',
+    log: () => {},
+    trace: (ev, corr, fields) => void calls.push({ ev, corr, fields }),
+  })
+  return { said, cancels, calls, speaker }
+}
+
+describe('barge-in sin dejar la respuesta muda', () => {
+  test('un bloque que aun no ha hablado sigue vivo tras el barge-in y habla despues', async () => {
+    const f = fakesTraced()
+    f.speaker.onDelta('m', 0, 'Estoy pensando en la respuesta sin cerrar frase') // nada sale aun
+    f.speaker.bargeIn('barge_in', 'omi')
+    f.speaker.onDelta('m', 0, ' y ahora la termino. ')
+    f.speaker.onBlockEnd('m', 0)
+    await flush()
+    expect(f.cancels).toEqual(['barge_in'])
+    expect(f.said.filter(Boolean).join(' ')).toBe('Estoy pensando en la respuesta sin cerrar frase y ahora la termino.')
+  })
+  test('un bloque que ya hablo se corta, y uno que no, sigue', async () => {
+    const f = fakesTraced()
+    f.speaker.onDelta('a', 0, 'Primera frase dicha. ')
+    f.speaker.onDelta('b', 0, 'Todavia sin cerrar')
+    f.speaker.bargeIn('barge_in')
+    f.speaker.onDelta('a', 0, 'Segunda que ya no suena. ')
+    f.speaker.onDelta('b', 0, ' ahora si. ')
+    await flush()
+    expect(f.said).toEqual(['Primera frase dicha.', 'Todavia sin cerrar ahora si.'])
+    expect(f.calls.find(c => c.ev === 'barge_in')?.fields).toMatchObject({ reason: 'barge_in', mic: null, closed: 1, kept: 1 })
+  })
+  test('escucha_off cierra tambien los bloques que no han hablado y funciona sin el flag', async () => {
+    const said: string[] = []
+    const cancels: Array<BargeReason | undefined> = []
+    let on = true
+    const sp = createVoiceSpeaker({
+      queue: { say: t => void said.push(t), cancel: m => void cancels.push(m) },
+      noteSpoken: () => true,
+      enabled: () => on,
+      mode: () => 'siempre',
+      log: () => {},
+      trace: () => {},
+    })
+    sp.onDelta('m', 0, 'Sin cerrar todavia')
+    on = false // /escucha off: the listener is gone when the stop handler runs
+    sp.bargeIn('escucha_off')
+    on = true
+    sp.onDelta('m', 0, ' y sigue. ')
+    sp.onBlockEnd('m', 0)
+    await flush()
+    expect(cancels).toEqual(['escucha_off'])
+    expect(said).toEqual([])
+  })
+  test('trazas speak_chunk con corr msgId:index', async () => {
+    const f = fakesTraced()
+    f.speaker.onDelta('m1', 2, 'Hola, mundo entero. ')
+    await flush()
+    const c = f.calls.find(x => x.ev === 'speak_chunk')
+    expect(c).toMatchObject({ corr: 'm1:2', fields: { chars: 'Hola, mundo entero.'.length, fin: false } })
+    expect(JSON.stringify(f.calls)).not.toContain('mundo entero')
+  })
+})
+
+describe('handleSpeechStart', () => {
+  const bi: Array<[BargeReason | undefined, string | undefined]> = []
+  const sp = { bargeIn: (r?: BargeReason, m?: string) => void bi.push([r, m]) } as never
+  test('barge false se ignora y se traza; true o ausente corta', () => {
+    const calls: TraceCall[] = []
+    const trace = (ev: string, corr?: string, fields?: Record<string, unknown>) => void calls.push({ ev, corr, fields })
+    handleSpeechStart(sp, { mic: 'omi', barge: false, bargeReason: 'voz_anterior_a_la_locucion' }, trace)
+    expect(bi).toEqual([])
+    expect(calls).toEqual([{ ev: 'barge_in_ignored', corr: undefined, fields: { reason: 'voz_anterior_a_la_locucion', mic: 'omi' } }])
+    handleSpeechStart(sp, { mic: 'omi', barge: true }, trace)
+    handleSpeechStart(sp, { mic: 'pc' }, trace) // hijo antiguo, sin campo
+    expect(bi).toEqual([['barge_in', 'omi'], ['barge_in', 'pc']])
+  })
+})
+
+describe('createProcessQueue: motivo y trazas', () => {
+  test('cancel pasa --motivo y traza cancel_sent; say traza say_sent con codigo y ms', async () => {
+    const calls: string[][] = []
+    const spawnFn = ((cmd: string, args: string[]) => {
+      calls.push([cmd, ...args])
+      const handlers: Record<string, (c?: number) => void> = {}
+      queueMicrotask(() => handlers.exit?.(0))
+      return { on: (ev: string, h: (c?: number) => void) => (handlers[ev] = h), unref() {} }
+    }) as never
+    const traced: TraceCall[] = []
+    const q = createProcessQueue(spawnFn, { trace: (ev, corr, fields) => void traced.push({ ev, corr, fields }) })
+    await q.say('Hola', { stream: 'm:0', fin: true })
+    await q.cancel('barge_in')
+    expect(calls.at(-1)!.slice(-3)).toEqual(['--cancel', '--motivo', 'barge_in'])
+    const say = traced.find(t => t.ev === 'say_sent')!
+    expect(say.corr).toBe('m:0')
+    expect(say.fields).toMatchObject({ code: 0, chars: 4, fin: true })
+    expect(typeof say.fields!.ms).toBe('number')
+    expect(traced.find(t => t.ev === 'cancel_sent')?.fields).toMatchObject({ motivo: 'barge_in', code: 0 })
   })
 })
