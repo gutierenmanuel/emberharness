@@ -3,7 +3,15 @@ import * as React from 'react'
 import { renderToString } from '../utils/staticRender.js'
 import { clearCommandQueue, enqueue } from '../utils/messageQueueManager.js'
 import { buildVoiceCommand } from '../utils/voiceListenRuntime.js'
-import { voiceLiveFragment, voiceLiveReady, voiceLiveReset, voiceLiveSent } from '../utils/voiceLiveState.js'
+import {
+  voiceLiveFragment,
+  voiceLiveKept,
+  voiceLivePartial,
+  voiceLiveReady,
+  voiceLiveReset,
+  voiceLiveSent,
+  voiceLiveWhere,
+} from '../utils/voiceLiveState.js'
 import { VoiceLiveLine } from './VoiceLiveLine.js'
 
 afterEach(() => {
@@ -32,5 +40,19 @@ describe('VoiceLiveLine', () => {
     const queued = await show()
     expect(queued).toContain('en cola')
     expect(queued).not.toContain('quiero que mires') // el texto ya está en la cola de abajo, no se repite
+  })
+
+  test('parciales en la línea: confirmado y provisional (tenue); en el prompt la línea no repite el texto', async () => {
+    voiceLiveReady()
+    voiceLivePartial({ text: 'quiero que mires', stableLen: 10, mic: 'omi', turn: '1:1' })
+    const line = await show()
+    expect(line).toContain('dictando')
+    expect(line).toContain('quiero que mires')
+    voiceLiveWhere('input')
+    const inPrompt = await show()
+    expect(inPrompt).toContain('dictando en el prompt')
+    expect(inPrompt).not.toContain('quiero que')
+    voiceLiveKept()
+    expect(await show()).toContain('la envías tú')
   })
 })

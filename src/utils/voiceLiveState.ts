@@ -15,10 +15,20 @@
  * derived from the command queue by the component, because the queue is the
  * source of truth for whether the model has taken the message yet.
  *
- * The live text is NEVER written into the prompt buffer: the person may be
- * typing, and overwriting their text is worse than a separate line above the
- * input. The utterance replaces the live text, so nothing is shown twice and
- * the message sent is the whole phrase, exactly once.
+ * Two sources of live text:
+ *  - `partial` events (transcriptor_vivo, sub-second): the phrase being said,
+ *    with a confirmed part (`text`, normal colour) and a provisional tail
+ *    (`provisional`, dim) that may still change. Each event carries the whole
+ *    turn so far; ended turns are kept (`partialDone`) until the utterance.
+ *  - `fragment` events (chati, seconds late, already final): used only when no
+ *    partials came for this phrase (transcriptor_vivo down).
+ *
+ * Where it is shown (`where`) is decided by voiceInputBridge.ts: inside the
+ * prompt when the prompt was empty (`input`), on the line above otherwise
+ * (`line`), never overwriting what the person typed. `taken` = the person typed
+ * over the voice text in the prompt: it is theirs now, and the phrase is not
+ * sent by itself (`kept`). The utterance replaces the live text, so nothing is
+ * shown twice and the message sent is the whole phrase, exactly once.
  *
  * Pure and clock-injectable; the only side effect is the change signal.
  */
@@ -32,12 +42,25 @@ export const SENT_TTL_MS = 2_500
 /** Cap on the live text kept: the line shows the tail anyway. */
 export const MAX_LIVE_CHARS = 2_000
 
-export type VoiceLivePhase = 'off' | 'listening' | 'dictating' | 'sent'
+export type VoiceLivePhase = 'off' | 'listening' | 'dictating' | 'sent' | 'kept'
+
+export type VoiceLiveWhere = 'line' | 'input' | 'taken' | null
 
 export type VoiceLive = {
   phase: VoiceLivePhase
-  /** Fragments joined so far; empty unless dictating. */
+  /** Confirmed text so far (fragments, or ended partial turns + stable words); empty unless dictating. */
   text: string
+  /** Provisional tail (partials only): words that may still change, drawn dim. */
+  provisional: string
+  /** This phrase is fed by partials (fragments are then ignored). */
+  viaPartials: boolean
+  /** Text of the partial turns already ended in this phrase. */
+  partialDone: string
+  /** Turn shown now and its words. */
+  partialTurn: string | null
+  partialStable: string
+  /** Where the live text is drawn (voiceInputBridge.ts). */
+  where: VoiceLiveWhere
   mic: string | null
   fragments: number
   /** Epoch ms of the last fragment (for the TTL). */
@@ -52,6 +75,12 @@ export type VoiceLive = {
 const OFF: VoiceLive = {
   phase: 'off',
   text: '',
+  provisional: '',
+  viaPartials: false,
+  partialDone: '',
+  partialTurn: null,
+  partialStable: '',
+  where: null,
   mic: null,
   fragments: 0,
   fragmentAt: null,
@@ -92,8 +121,81 @@ export function voiceLiveReset(): void {
   if (state !== OFF) set(OFF)
 }
 
+const CLEAR_LIVE = {
+  text: '',
+  provisional: '',
+  viaPartials: false,
+  partialDone: '',
+  partialTurn: null,
+  partialStable: '',
+  where: null,
+  fragments: 0,
+  fragmentAt: null,
+  startedAt: null,
+} as const
+
+/** Joins two pieces of text with one space. */
+function join2(a: string, b: string): string {
+  return a && b ? `${a} ${b}` : a || b
+}
+
+/**
+ * A `partial` event: the whole current turn so far, `text.slice(0, stableLen)`
+ * confirmed and the rest provisional. A new turn folds the previous one into
+ * `partialDone` (its end may have been lost).
+ */
+export function voiceLivePartial(
+  e: { text: string; stableLen: number; mic: string; turn: string },
+  now: number = Date.now(),
+): void {
+  if (state.phase === 'off') return
+  const cut = Math.max(0, Math.min(e.stableLen, e.text.length))
+  const stable = e.text.slice(0, cut).trim()
+  const unstable = e.text.slice(cut).trim()
+  if (!stable && !unstable) return
+  const cont = state.phase === 'dictating' && state.viaPartials
+  let done = cont ? state.partialDone : ''
+  if (cont && state.partialTurn !== null && state.partialTurn !== e.turn) {
+    done = join2(done, join2(state.partialStable, state.provisional))
+  }
+  set({
+    ...state,
+    phase: 'dictating',
+    viaPartials: true,
+    partialDone: done.slice(-MAX_LIVE_CHARS),
+    partialTurn: e.turn,
+    partialStable: stable,
+    text: join2(done, stable).slice(-MAX_LIVE_CHARS),
+    provisional: unstable.slice(-MAX_LIVE_CHARS),
+    mic: e.mic,
+    fragments: cont ? state.fragments : 0,
+    fragmentAt: now,
+    startedAt: cont ? state.startedAt : now,
+  })
+}
+
+/** A `partial_end`: the turn closed (kept = its words stay until the utterance; else they are withdrawn). */
+export function voiceLivePartialEnd(e: { turn: string | null; kept: boolean; all?: boolean }, now: number = Date.now()): void {
+  if (state.phase !== 'dictating' || !state.viaPartials) return
+  if (!e.all && e.turn !== state.partialTurn) return
+  const keep = e.kept && !e.all
+  const done = keep ? join2(state.partialDone, join2(state.partialStable, state.provisional)) : state.partialDone
+  if (!done) {
+    voiceLiveDiscard()
+    return
+  }
+  set({ ...state, partialDone: done, partialTurn: null, partialStable: '', text: done, provisional: '', fragmentAt: now })
+}
+
+/** voiceInputBridge.ts tells where the live text is drawn. */
+export function voiceLiveWhere(where: VoiceLiveWhere): void {
+  if (state.phase === 'off' || state.where === where) return
+  set({ ...state, where })
+}
+
 export function voiceLiveFragment(e: { text: string; mic: string; blockId?: string | number | null }, now: number = Date.now()): void {
   if (state.phase === 'off') return
+  if (state.phase === 'dictating' && state.viaPartials) return // partials already show this speech, earlier
   if (e.blockId !== undefined && e.blockId !== null) {
     const k = `${e.mic}:${e.blockId}`
     if (seenBlocks.has(k)) return // the same chunk delivered twice
@@ -117,13 +219,19 @@ export function voiceLiveFragment(e: { text: string; mic: string; blockId?: stri
 /** The phrase closed and was enqueued: the live text gives way to the queued message. */
 export function voiceLiveSent(chars: number, now: number = Date.now()): void {
   if (state.phase === 'off') return
-  set({ ...state, phase: 'sent', text: '', fragments: 0, fragmentAt: null, startedAt: null, sentAt: now, sentChars: chars })
+  set({ ...state, ...CLEAR_LIVE, phase: 'sent', sentAt: now, sentChars: chars })
+}
+
+/** The person typed over the voice text in the prompt: it stays there as theirs and the phrase is not sent by itself. */
+export function voiceLiveKept(now: number = Date.now()): void {
+  if (state.phase === 'off') return
+  set({ ...state, ...CLEAR_LIVE, phase: 'kept', sentAt: now, sentChars: 0 })
 }
 
 /** The phrase went elsewhere (routed to another session) or the gate discarded it: drop the live text. */
 export function voiceLiveDiscard(): void {
   if (state.phase === 'off') return
-  set({ ...state, phase: 'listening', text: '', fragments: 0, fragmentAt: null, startedAt: null })
+  set({ ...state, ...CLEAR_LIVE, phase: 'listening' })
 }
 
 /** Time-based decay; returns true when the state changed. Called by the component's timer. */
@@ -132,7 +240,7 @@ export function voiceLiveExpire(now: number = Date.now()): boolean {
     voiceLiveDiscard()
     return true
   }
-  if (state.phase === 'sent' && state.sentAt !== null && now - state.sentAt >= SENT_TTL_MS) {
+  if ((state.phase === 'sent' || state.phase === 'kept') && state.sentAt !== null && now - state.sentAt >= SENT_TTL_MS) {
     set({ ...state, phase: 'listening' })
     return true
   }
@@ -142,22 +250,28 @@ export function voiceLiveExpire(now: number = Date.now()): boolean {
 /** Ms until the next decay is due, or null when nothing decays. */
 export function voiceLiveNextExpiry(now: number = Date.now()): number | null {
   if (state.phase === 'dictating' && state.fragmentAt !== null) return Math.max(0, state.fragmentAt + LIVE_TTL_MS - now)
-  if (state.phase === 'sent' && state.sentAt !== null) return Math.max(0, state.sentAt + SENT_TTL_MS - now)
+  if ((state.phase === 'sent' || state.phase === 'kept') && state.sentAt !== null) return Math.max(0, state.sentAt + SENT_TTL_MS - now)
   return null
 }
 
-export type VoiceLineKind = 'off' | 'listening' | 'dictating' | 'sent' | 'queued'
+export type VoiceLineKind = 'off' | 'listening' | 'dictating' | 'in-prompt' | 'sent' | 'kept' | 'queued'
 
-export type VoiceLineView = { kind: VoiceLineKind; text: string; waiting: number }
+export type VoiceLineView = { kind: VoiceLineKind; text: string; provisional: string; waiting: number }
 
 /**
  * What the line above the input shows. Priority: dictating (what is being said
  * now) > queued (a voice message the model has not taken yet) > sent > listening.
  */
 export function voiceLineView(s: VoiceLive, queuedVoice: number): VoiceLineView {
-  if (s.phase === 'off') return { kind: 'off', text: '', waiting: 0 }
-  if (s.phase === 'dictating') return { kind: 'dictating', text: s.text, waiting: queuedVoice }
-  if (queuedVoice > 0) return { kind: 'queued', text: '', waiting: queuedVoice }
-  if (s.phase === 'sent') return { kind: 'sent', text: '', waiting: 0 }
-  return { kind: 'listening', text: '', waiting: 0 }
+  const v = (kind: VoiceLineKind, text = '', provisional = '', waiting = 0): VoiceLineView => ({ kind, text, provisional, waiting })
+  if (s.phase === 'off') return v('off')
+  if (s.phase === 'dictating') {
+    // In the prompt the text is already visible (confirmed normal, provisional dim): the line only says so.
+    if (s.where === 'input') return v('in-prompt', '', '', queuedVoice)
+    return v('dictating', s.text, s.provisional, queuedVoice)
+  }
+  if (queuedVoice > 0) return v('queued', '', '', queuedVoice)
+  if (s.phase === 'sent') return v('sent')
+  if (s.phase === 'kept') return v('kept')
+  return v('listening')
 }

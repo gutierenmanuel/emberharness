@@ -345,17 +345,18 @@ describe('readSpeakMode', () => {
     writeFileSync(p, content)
     return p
   }
-  test('preguntas por defecto: sin fichero, JSON roto, sin clave o valor desconocido', () => {
-    expect(readSpeakMode('/no/existe/voces.json')).toBe('preguntas')
-    expect(readSpeakMode(file('{no json'))).toBe('preguntas')
-    expect(readSpeakMode(file('{"principal":"x"}'))).toBe('preguntas')
-    expect(readSpeakMode(file('{"hablar":"a veces"}'))).toBe('preguntas')
-    expect(readSpeakMode(file('[1]'))).toBe('preguntas')
+  test('voz por defecto: sin fichero, JSON roto, sin clave o valor desconocido', () => {
+    expect(readSpeakMode('/no/existe/voces.json')).toBe('voz')
+    expect(readSpeakMode(file('{no json'))).toBe('voz')
+    expect(readSpeakMode(file('{"principal":"x"}'))).toBe('voz')
+    expect(readSpeakMode(file('{"hablar":"a veces"}'))).toBe('voz')
+    expect(readSpeakMode(file('[1]'))).toBe('voz')
   })
   test('lee siempre, nunca y preguntas ignorando el resto de claves', () => {
     expect(readSpeakMode(file('{"hablar":"siempre","voces":{}}'))).toBe('siempre')
     expect(readSpeakMode(file('{"decir_nombre":true,"hablar":"Nunca"}'))).toBe('nunca')
     expect(readSpeakMode(file('{"hablar":"preguntas"}'))).toBe('preguntas')
+    expect(readSpeakMode(file('{"hablar":"Voz"}'))).toBe('voz')
   })
 })
 
@@ -373,6 +374,29 @@ describe('humanUserTurn', () => {
   test('desenvuelve el texto de voz que llega a mitad de turno', () => {
     const wrapped = 'La persona dijo por voz mientras trabajabas:\n¿Qué tal?\n\nEs texto de la persona (dictado por voz, puede traer errores de transcripción). Contesta ya con una frase corta, sin esperar a terminar lo que haces, y deja lo largo en segundo plano (agentes o comandos en background).'
     expect(humanUserTurn(user(wrapped, { origin: { kind: 'voice', mic: 'omi' } }))?.text).toBe('¿Qué tal?')
+  })
+})
+
+describe('modo voz: habla cada respuesta a un mensaje de voz', () => {
+  const voice = (text: string) => ({ type: 'user', message: { content: text }, origin: { kind: 'voice', mic: 'omi' } })
+  const typed = (text: string) => ({ type: 'user', message: { content: text } })
+  const answer = (id: string) => ({ type: 'assistant', uuid: `u-${id}`, message: { id: `x-${id}`, content: [{ type: 'text', text: 'Hecho del todo.' }] } })
+  test('una orden por voz sin pregunta también se contesta en voz alta', async () => {
+    const f = fakes(true, 'voz')
+    f.speaker.onEntry(voice('Graba 30 segundos del Omi'))
+    expect(f.speaker.onDelta('m', 0, 'Grabando 30 s del Omi para medir si se pierde audio. ')).toBe(1)
+    f.speaker.onBlockEnd('m', 0)
+    await flush()
+    expect(f.said[0]).toBe('Grabando 30 s del Omi para medir si se pierde audio.')
+  })
+  test('sin mensaje previo o tras uno escrito no habla', () => {
+    const f = fakes(true, 'voz')
+    expect(f.speaker.onEntry(answer('1'))).toBe(0)
+    f.speaker.onEntry(voice('haz esto'))
+    f.speaker.onEntry(typed('mejor esto otro'))
+    expect(f.speaker.onEntry(answer('2'))).toBe(0)
+    f.speaker.onEntry(voice('y ahora esto'))
+    expect(f.speaker.onEntry(answer('3'))).toBe(1)
   })
 })
 

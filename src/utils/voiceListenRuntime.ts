@@ -9,6 +9,11 @@
  *   {"type":"speech_start","mic":"omi","t0":...}
  *   {"type":"fragment","text":"...","mic":"omi","t0":...,"t1":...,"block_id":"r1"}   (one chunk of the person's speech,
  *    the moment the child sees it, before the phrase closes: shown live above the input, see voiceLiveState.ts)
+ *   {"type":"partial","text":"...","stable_len":12,"mic":"omi","turn":"1:7"}   (transcriptor_vivo, several per second:
+ *    the whole current turn, text[:stable_len] confirmed and the rest provisional; drawn live in the prompt by
+ *    voiceInputBridge.ts, confirmed in normal colour and the provisional tail dim; never sent by itself)
+ *   {"type":"partial_end","mic":"omi","turn":"1:7","kept":true}   (that turn closed; kept=false withdraws it, e.g. echo;
+ *    "all":true with turn null withdraws every turn)
  *   {"type":"discard","mic":"omi"}   (the phrase will not be delivered: drop the live text)
  *   {"type":"utterance","text":"...","mic":"omi","t0":...,"t1":...,"fragments":3}
  *   (with "continuation":true when it is a late tail of the previous phrase:
@@ -36,9 +41,13 @@ import type { QueuedCommand } from '../types/textInputTypes.js'
 import { logForDebugging } from './debug.js'
 import { enqueue as realEnqueue, getCommandQueue, remove as removeQueued } from './messageQueueManager.js'
 import { sanitizeMic, type VoiceOrigin } from './voiceOrigin.js'
+import { createVoiceInputBridge, type VoiceInputBridge } from './voiceInputBridge.js'
 import {
   voiceLiveDiscard,
   voiceLiveFragment,
+  voiceLiveKept,
+  voiceLivePartial,
+  voiceLivePartialEnd,
   voiceLiveReady,
   voiceLiveReset,
   voiceLiveSent,
@@ -56,6 +65,8 @@ export type VoiceEvent =
   | { type: 'ready' }
   | { type: 'speech_start'; mic: string; t0?: number }
   | { type: 'fragment'; text: string; mic: string; t0?: number; t1?: number; blockId?: string | number }
+  | { type: 'partial'; text: string; stableLen: number; mic: string; turn: string }
+  | { type: 'partial_end'; mic: string; turn: string | null; kept: boolean; all?: boolean }
   | { type: 'discard'; mic: string }
   | {
       type: 'utterance'
@@ -110,6 +121,27 @@ export function parseVoiceLine(line: string): VoiceEvent | null {
         ...(typeof id === 'string' || typeof id === 'number' ? { blockId: id } : {}),
       }
     }
+    case 'partial': {
+      if (typeof r.text !== 'string') return null
+      const text = r.text.trim().slice(0, MAX_UTTERANCE_CHARS)
+      if (!text) return null
+      const sl = num(r.stable_len)
+      return {
+        type: 'partial',
+        text,
+        stableLen: sl === undefined ? 0 : Math.max(0, Math.min(Math.floor(sl), text.length)),
+        mic: sanitizeMic(r.mic),
+        turn: typeof r.turn === 'string' || typeof r.turn === 'number' ? String(r.turn).slice(0, 64) : '',
+      }
+    }
+    case 'partial_end':
+      return {
+        type: 'partial_end',
+        mic: sanitizeMic(r.mic),
+        turn: typeof r.turn === 'string' || typeof r.turn === 'number' ? String(r.turn).slice(0, 64) : null,
+        kept: r.kept === true,
+        ...(r.all === true ? { all: true } : {}),
+      }
     case 'discard':
       return { type: 'discard', mic: sanitizeMic(r.mic) }
     case 'utterance': {
@@ -280,6 +312,8 @@ export type VoiceListenOptions = {
   stableMs?: number
   /** Logger; receives counters only, never what was said. */
   log?: (msg: string) => void
+  /** Draws the live text inside the prompt; default the real one (externalDictation). null = line above only. */
+  inputBridge?: VoiceInputBridge | null
 }
 
 export type VoiceStatus = {
@@ -368,6 +402,8 @@ export function createVoiceListener(opts: VoiceListenOptions = {}): VoiceListene
   let attempt = 0
   let timer: ReturnType<typeof setTimeout> | null = null
   let startedAt = 0
+  const bridge = opts.inputBridge === undefined ? createVoiceInputBridge() : opts.inputBridge
+  let detachBridge: (() => void) | null = null
 
   function handleLine(line: string): void {
     const ev = parseVoiceLine(line)
@@ -383,6 +419,10 @@ export function createVoiceListener(opts: VoiceListenOptions = {}): VoiceListene
       } else if (ev.type === 'fragment') {
         voiceLiveFragment({ text: ev.text, mic: ev.mic, blockId: ev.blockId })
         opts.onFragment?.({ mic: ev.mic, chars: ev.text.length })
+      } else if (ev.type === 'partial') {
+        voiceLivePartial({ text: ev.text, stableLen: ev.stableLen, mic: ev.mic, turn: ev.turn })
+      } else if (ev.type === 'partial_end') {
+        voiceLivePartialEnd({ turn: ev.turn, kept: ev.kept, all: ev.all })
       } else if (ev.type === 'discard') {
         speaking = false
         voiceLiveDiscard()
@@ -400,6 +440,12 @@ export function createVoiceListener(opts: VoiceListenOptions = {}): VoiceListene
         speaking = false
         lastMic = ev.mic
         lastAt = Date.now()
+        if (bridge?.takenOver()) {
+          // The person typed over the voice text in the prompt: it is theirs now, they send it.
+          voiceLiveKept()
+          log(`[voice] frase #${utterances} (${ev.text.length} car.) se queda en el prompt: la persona escribió encima`)
+          return
+        }
         const joined = glueVoiceIntoQueue(queueAccess, ev.text, ev.mic)
         const cmd = joined ?? buildVoiceCommand(ev.text, ev.mic)
         enqueueFn(cmd)
@@ -473,6 +519,7 @@ export function createVoiceListener(opts: VoiceListenOptions = {}): VoiceListene
       }
       running = true
       attempt = 0
+      detachBridge = bridge ? bridge.attach() : null
       launch()
       return { started: true }
     },
@@ -485,6 +532,8 @@ export function createVoiceListener(opts: VoiceListenOptions = {}): VoiceListene
       ready = false
       speaking = false
       voiceLiveReset()
+      detachBridge?.()
+      detachBridge = null
       try {
         c?.kill('SIGTERM')
       } catch {}

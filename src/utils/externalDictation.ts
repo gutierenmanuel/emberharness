@@ -176,6 +176,16 @@ export class DictationController {
     return this.active !== null
   }
 
+  /** Id of the active dictation, or null. */
+  activeId(): string | null {
+    return this.active?.id ?? null
+  }
+
+  /** Current prompt text, or null when no prompt is registered. */
+  hostInput(): string | null {
+    return this.io ? this.io.getInput() : null
+  }
+
   /** Estado propio del dictado para la consulta `status`. */
   status(): { ready: boolean; dictating: boolean; idle: boolean } {
     return { ready: this.io !== null, dictating: this.active !== null, idle: this.io ? this.io.isIdle() : false }

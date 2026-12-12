@@ -12,7 +12,11 @@ import {
   voiceLiveDiscard,
   voiceLiveExpire,
   voiceLiveFragment,
+  voiceLiveKept,
   voiceLiveNextExpiry,
+  voiceLivePartial,
+  voiceLivePartialEnd,
+  voiceLiveWhere,
   voiceLiveReady,
   voiceLiveReset,
   voiceLiveSent,
@@ -119,11 +123,11 @@ describe('qué se ve en pantalla', () => {
     voiceLiveReady()
     expect(voiceLineView(getVoiceLive(), 0).kind).toBe('listening')
     voiceLiveFragment({ text: 'estoy hablando', mic: 'omi' })
-    expect(voiceLineView(getVoiceLive(), 0)).toEqual({ kind: 'dictating', text: 'estoy hablando', waiting: 0 })
-    expect(voiceLineView(getVoiceLive(), 1)).toEqual({ kind: 'dictating', text: 'estoy hablando', waiting: 1 })
+    expect(voiceLineView(getVoiceLive(), 0)).toEqual({ kind: 'dictating', text: 'estoy hablando', provisional: '', waiting: 0 })
+    expect(voiceLineView(getVoiceLive(), 1)).toEqual({ kind: 'dictating', text: 'estoy hablando', provisional: '', waiting: 1 })
     voiceLiveSent(14)
     expect(voiceLineView(getVoiceLive(), 0).kind).toBe('sent')
-    expect(voiceLineView(getVoiceLive(), 1)).toEqual({ kind: 'queued', text: '', waiting: 1 })
+    expect(voiceLineView(getVoiceLive(), 1)).toEqual({ kind: 'queued', text: '', provisional: '', waiting: 1 })
   })
 })
 
@@ -164,6 +168,7 @@ time.sleep(5)
       lockPath: join(dir, 'l.lock'),
       log: () => {},
       onUtterance: () => queuedAt.push(Date.now()),
+      inputBridge: null,
     })
     expect(l.start()).toEqual({ started: true })
     await until(() => queuedAt.length === 1)
@@ -194,5 +199,81 @@ time.sleep(5)
     l.stop()
     expect(getVoiceLive().phase).toBe('off')
     clearCommandQueue()
+  })
+})
+
+describe('parciales de transcriptor_vivo', () => {
+  const part = (text: string, stableLen: number, turn = '1:1') => voiceLivePartial({ text, stableLen, mic: 'omi', turn })
+
+  test('parseVoiceLine partial y partial_end', () => {
+    expect(parseVoiceLine('{"type":"partial","text":" quiero que mires ","stable_len":10,"mic":"omi","turn":"1:7"}')).toEqual({
+      type: 'partial',
+      text: 'quiero que mires',
+      stableLen: 10,
+      mic: 'omi',
+      turn: '1:7',
+    })
+    expect(parseVoiceLine('{"type":"partial","text":"hola","stable_len":99,"mic":"omi","turn":"1"}')).toMatchObject({ stableLen: 4 })
+    expect(parseVoiceLine('{"type":"partial","text":"  ","mic":"omi"}')).toBeNull()
+    expect(parseVoiceLine('{"type":"partial_end","mic":"omi","turn":"1:7","kept":true}')).toEqual({
+      type: 'partial_end',
+      mic: 'omi',
+      turn: '1:7',
+      kept: true,
+    })
+    expect(parseVoiceLine('{"type":"partial_end","mic":"omi","turn":null,"kept":false,"all":true}')).toEqual({
+      type: 'partial_end',
+      mic: 'omi',
+      turn: null,
+      kept: false,
+      all: true,
+    })
+  })
+
+  test('confirmado y provisional, turnos que se suman y fragmentos ignorados', () => {
+    voiceLiveReady()
+    part('quiero que mires', 10)
+    expect(getVoiceLive()).toMatchObject({ phase: 'dictating', text: 'quiero que', provisional: 'mires', viaPartials: true })
+    part('quiero que mires el panel', 16)
+    expect(getVoiceLive()).toMatchObject({ text: 'quiero que mires', provisional: 'el panel' })
+    voiceLiveFragment({ text: 'quiero que mires el panel', mic: 'omi' }) // chati llega tarde: ya se ve
+    expect(getVoiceLive()).toMatchObject({ text: 'quiero que mires', provisional: 'el panel' })
+    voiceLivePartialEnd({ turn: '1:1', kept: true })
+    expect(getVoiceLive()).toMatchObject({ phase: 'dictating', text: 'quiero que mires el panel', provisional: '' })
+    part('de voz', 0, '1:2')
+    expect(getVoiceLive()).toMatchObject({ text: 'quiero que mires el panel', provisional: 'de voz' })
+    expect(voiceLineView(getVoiceLive(), 0)).toEqual({
+      kind: 'dictating',
+      text: 'quiero que mires el panel',
+      provisional: 'de voz',
+      waiting: 0,
+    })
+    voiceLivePartialEnd({ turn: '1:2', kept: false }) // retirado (eco)
+    expect(getVoiceLive()).toMatchObject({ text: 'quiero que mires el panel', provisional: '' })
+    voiceLiveSent(30)
+    expect(getVoiceLive()).toMatchObject({ phase: 'sent', text: '', provisional: '', viaPartials: false, partialDone: '' })
+  })
+
+  test('un turno retirado sin nada más vuelve a escuchando; all lo retira todo', () => {
+    voiceLiveReady()
+    part('vale', 0)
+    voiceLivePartialEnd({ turn: '1:1', kept: false })
+    expect(getVoiceLive().phase).toBe('listening')
+    part('hola', 4, '2:1')
+    voiceLivePartialEnd({ turn: null, kept: false, all: true })
+    expect(getVoiceLive().phase).toBe('listening')
+  })
+
+  test('un turno nuevo sin fin del anterior lo conserva; en el prompt la línea no repite el texto', () => {
+    voiceLiveReady()
+    part('primera parte', 13, '1:1')
+    part('segunda', 0, '1:2')
+    expect(getVoiceLive()).toMatchObject({ text: 'primera parte', provisional: 'segunda' })
+    voiceLiveWhere('input')
+    expect(voiceLineView(getVoiceLive(), 0)).toEqual({ kind: 'in-prompt', text: '', provisional: '', waiting: 0 })
+    voiceLiveKept()
+    expect(voiceLineView(getVoiceLive(), 0).kind).toBe('kept')
+    expect(voiceLiveExpire(Date.now() + SENT_TTL_MS + 1)).toBe(true)
+    expect(getVoiceLive().phase).toBe('listening')
   })
 })
