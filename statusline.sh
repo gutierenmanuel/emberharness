@@ -427,7 +427,8 @@ fmt_k() {
 #   3. detalle: git, ediciones, tokens, duración, directorio, correo, ventana, comando para retomar.
 # Cada trozo lleva una prioridad; si la línea no cabe en el ancho de la terminal se quitan
 # los de menor prioridad enteros, nunca se corta un dato a la mitad.
-# Colores truecolor con contraste >= 4.5 sobre #1e1e1e; sin emojis, solo símbolos Unicode.
+# Colores truecolor con contraste >= 4.5 sobre #1e1e1e; símbolos Unicode y un solo emoji,
+# el del animal del alias.
 
 # Contar caracteres (no bytes) requiere un locale UTF-8.
 case "${LC_ALL:-${LANG:-}}" in *[Uu][Tt][Ff]*) ;; *) export LC_ALL=C.UTF-8 ;; esac
@@ -477,17 +478,23 @@ bar() {
 }
 
 shopt -s extglob
-vislen() { local s="${1//${E}\[*([0-9;])m/}"; printf '%d' "${#s}"; }
+# Columnas que ocupa el texto: sin ANSI y con ancho real (el emoji del animal ocupa 2).
+# Solo se lanza wc -L si hay algo fuera de ASCII; el resto se cuenta en bash.
+vislen() {
+    local s="${1//${E}\[*([0-9;])m/}"
+    if [[ "$s" == *[![:ascii:]]* ]]; then printf '%s' "$s" | wc -L; else printf '%d' "${#s}"; fi
+}
 
 # Una línea = pares prioridad<TAB>texto en orden de pintado. Se descartan los de menor
 # prioridad hasta que cabe; el separador ocupa 3 columnas.
 SEP=" ${C_SEP}│${R} "
 fit_line() {
-    local -a pri=() txt=() keep=()
+    local -a pri=() txt=() keep=() wid=()
     local line p t n i total min_i min_p
     while IFS= read -r line; do
         [ -z "$line" ] && continue
         pri+=("${line%%$'\t'*}"); txt+=("${line#*$'\t'}"); keep+=(1)
+        wid+=("$(vislen "${line#*$'\t'}")")
     done
     n=${#txt[@]}
     while :; do
@@ -495,7 +502,7 @@ fit_line() {
         for ((i=0; i<n; i++)); do
             [ "${keep[$i]}" = 1 ] || continue
             [ "$total" -gt 0 ] && total=$((total + 3))
-            total=$((total + $(vislen "${txt[$i]}")))
+            total=$((total + ${wid[$i]}))
         done
         [ "$total" -le "$WIDTH" ] && break
         min_i=-1; min_p=999
@@ -538,12 +545,9 @@ if [ -n "$SESSION_ID" ]; then
             *$'\t'*) SESSION_COLOR="${SESSION_ALIAS#*$'\t'}"; SESSION_ALIAS="${SESSION_ALIAS%%$'\t'*}" ;;
         esac
         printf '%s' "$SESSION_COLOR" | grep -Eq '^#[0-9A-Fa-f]{6}$' || SESSION_COLOR=""
-        # Sin emojis en la barra: el alias llega como "<emoji> perro rojo"; se queda el nombre.
+        # El alias llega como "<emoji> perro rojo" y se pinta entero: el icono del animal es
+        # lo que la persona reconoce de un vistazo (es el único emoji de la barra).
         SESSION_ALIAS="${SESSION_ALIAS%$'\n'*}"
-        ALIAS_FIRST="${SESSION_ALIAS%% *}"
-        if [ "$ALIAS_FIRST" != "$SESSION_ALIAS" ] && ! [[ "$ALIAS_FIRST" =~ [[:alnum:]] ]]; then
-            SESSION_ALIAS="${SESSION_ALIAS#* }"
-        fi
     fi
     # Fondo de la pestaña de Orca: una vez por sesión y pestaña (marca en $XDG_RUNTIME_DIR, que se
     # crea solo si orca-ide acepta el comando); un intento reciente (<30 s) no se repite.
@@ -693,6 +697,12 @@ GLM_NO_LIMITS=0
     seg 4 "${C_OK}+${LINES_ADDED}${C_SEP}/${C_BAD}-${LINES_REMOVED}${R}"
     if [ "$GLM_NO_LIMITS" = "0" ]; then
         seg 3 "${C_MUT}tokens ${C_INFO}↓${TOTAL_IN_FMT}${C_SEP}/${C_GIT}↑${TOTAL_OUT_FMT}${R}"
+    fi
+    # Última llamada: entrada y salida de esa respuesta y lo leído de caché.
+    if [ "$INPUT_TOKENS$OUTPUT_TOKENS" != "00" ]; then
+        LAST="${C_MUT}última ${C_INFO}↓$(format_tokens $INPUT_TOKENS)${C_SEP}/${C_GIT}↑$(format_tokens $OUTPUT_TOKENS)${R}"
+        [ "$CACHE_READ" -gt 0 ] && LAST="${LAST} ${C_MUT}cache $(format_tokens $CACHE_READ)${R}"
+        seg 2 "$LAST"
     fi
     [ "$SESSION_DURATION" -gt 0 ] && seg 3 "${C_MUT}◷ ${C_TXT}$(format_duration $SESSION_DURATION)${R}"
     seg 2 "${C_DIR}${CURRENT_DIR}${R}"
