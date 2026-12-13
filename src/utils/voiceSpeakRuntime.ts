@@ -5,7 +5,12 @@
  * transcript records an assistant entry, the first paragraph of each text
  * block is read aloud through the speech queue (`enqueue_speech.py`, priority
  * `respuesta`). Code, tables and long paths are never spoken, and the text is
- * cut to MAX_SPOKEN_CHARS at a sentence boundary. The queue server also
+ * cut to `max_hablado_chars` of voces.json (default MAX_SPOKEN_CHARS, about 45 s,
+ * the queue's own cap per utterance) at a sentence boundary. The first paragraph
+ * is a spoken SUMMARY naming every key point (see VOICE_SPEAK_PROMPT). Native
+ * answers never cut each other in the queue (`serve_speech_queue.py`: a native
+ * `respuesta` only interrupts a non-native one), so the first paragraph of the
+ * intermediate blocks of a turn queues behind the previous one. The queue server also
  * sanitises markdown (`prepare_text_for_speech`), so the filtering here is
  * only the obvious part.
  *
@@ -71,12 +76,15 @@ const INFRA = join(REGISTRY_ROOT, 'python/functions/infra')
 export const ENQUEUE_SPEECH_ARGV = [PY, `${INFRA}/enqueue_speech.py`]
 export const SERVE_SPEECH_ARGV = [PY, '-u', `${INFRA}/serve_speech_queue.py`]
 
-/** Spoken text never exceeds this many characters. */
-export const MAX_SPOKEN_CHARS = 240
+/**
+ * Default cap of spoken characters per text block (about 45 s of speech, the cap of one
+ * utterance in the speech queue). `max_hablado_chars` of voces.json overrides it.
+ */
+export const MAX_SPOKEN_CHARS = 700
 
 /** System prompt rule appended in voice mode (see main.tsx). */
 export const VOICE_SPEAK_PROMPT =
-  'Tu primer párrafo se lee en voz alta: máximo 2 frases, claro y sin rutas, código ni tablas; el detalle va después, solo escrito. Si necesitas herramientas o pensar, empieza por un acuse de una frase («Voy», «Mirando») y habla el resultado al terminar. Ante un mensaje de voz nuevo de la persona, contesta primero con una frase corta y deja lo largo en segundo plano (agentes o comandos en background) para poder seguir oyéndola mientras trabajas.'
+  'Tu primer párrafo se lee en voz alta y es un RESUMEN HABLADO: hasta 4-5 frases cortas que enumeran TODOS los puntos clave de la respuesta con sus datos esenciales (cifras, nombres, la recomendación), en lenguaje oral («Tres opciones: una, …; dos, …; tres, …»), sin rutas, código, URLs ni markdown. El detalle escrito va después, en otros párrafos. Si necesitas herramientas o pensar, empieza por un acuse de una frase («Voy», «Mirando»); el resumen va en el párrafo de resultados, al terminar. Ante un mensaje de voz nuevo de la persona, contesta primero con una frase corta y deja lo largo en segundo plano (agentes o comandos en background) para poder seguir oyéndola mientras trabajas.'
 
 // ── pure helpers ─────────────────────────────────────────────────────────
 
@@ -120,7 +128,7 @@ const hasLetters = (t: string) => t.replace(/[^\p{L}]/gu, '').length >= 2
  * nothing speakable: only the first paragraph, never code or tables, with
  * inline code, URLs and paths removed.
  */
-export function pickSpokenText(block: string): string | null {
+export function pickSpokenText(block: string, max: number = MAX_SPOKEN_CHARS): string | null {
   const first = block
     .replace(/\r/g, '')
     .trim()
@@ -132,7 +140,7 @@ export function pickSpokenText(block: string): string | null {
   if (/^( {4}|\t)\S/.test(first)) return null // indented code
   const clean = cleanSpokenText(first)
   if (!hasLetters(clean)) return null
-  return clipToSentences(clean)
+  return clipToSentences(clean, max)
 }
 
 // ── who is answered (pure + config) ──────────────────────────────────────
@@ -144,6 +152,19 @@ export const DEFAULT_SPEAK_MODE: SpeakMode = 'voz'
 
 export function defaultVocesPath(): string {
   return join(homedir(), '.config', 'fnharness', 'voces.json')
+}
+
+/**
+ * Reads the `max_hablado_chars` key of voces.json: the cap of spoken characters per text block.
+ * Tolerant: a missing file, bad JSON or a value that is not a number >= 40 gives MAX_SPOKEN_CHARS.
+ */
+export function readMaxSpokenChars(path: string = defaultVocesPath()): number {
+  try {
+    const o = JSON.parse(readFileSync(path, 'utf8')) as unknown
+    const v = o && typeof o === 'object' ? (o as Record<string, unknown>).max_hablado_chars : undefined
+    if (typeof v === 'number' && Number.isFinite(v) && v >= 40) return Math.floor(v)
+  } catch {}
+  return MAX_SPOKEN_CHARS
 }
 
 /**
@@ -235,7 +256,7 @@ export type SpokenStreamState = {
   raw: string
   /** Offset in `raw` up to which text was already turned into chunks. */
   upTo: number
-  /** Characters already spoken (cap MAX_SPOKEN_CHARS). */
+  /** Characters already spoken (cap `max_hablado_chars`, default MAX_SPOKEN_CHARS). */
   spoken: number
   /** Chunks emitted so far. */
   chunks: number
@@ -290,7 +311,11 @@ function cutPoints(region: string): Array<{ at: number; soft: boolean }> {
  * the block ended: whatever is left of the first paragraph goes out.
  * Mutates `st`.
  */
-export function takeSpokenChunks(st: SpokenStreamState, final: boolean): string[] {
+export function takeSpokenChunks(
+  st: SpokenStreamState,
+  final: boolean,
+  max: number = MAX_SPOKEN_CHARS,
+): string[] {
   if (st.done) return []
   const raw = st.raw.replace(/\r/g, '')
   const lead = raw.trimStart()
@@ -311,7 +336,7 @@ export function takeSpokenChunks(st: SpokenStreamState, final: boolean): string[
   const emit = (segment: string): boolean => {
     const clean = cleanSpokenText(segment)
     if (!hasLetters(clean)) return true
-    const room = MAX_SPOKEN_CHARS - st.spoken
+    const room = max - st.spoken
     let text = clean
     if (text.length > room) {
       text = room > 0 ? clipToSentences(text, room) : ''
@@ -387,6 +412,8 @@ export type VoiceSpeakerOptions = {
   enabled?: () => boolean
   /** Speak mode (`hablar`); default reads voces.json (cached for a couple of seconds). */
   mode?: () => SpeakMode
+  /** Cap of spoken characters per block (`max_hablado_chars`); default reads voces.json (cached for a couple of seconds). */
+  maxChars?: () => number
   log?: (msg: string) => void
   trace?: VoiceTraceFn
 }
@@ -416,12 +443,27 @@ function cachedSpeakMode(ttlMs = 2000): () => SpeakMode {
   }
 }
 
+/** `readMaxSpokenChars` with a short cache. */
+function cachedMaxChars(ttlMs = 2000): () => number {
+  let at = 0
+  let value = MAX_SPOKEN_CHARS
+  return () => {
+    const now = Date.now()
+    if (now - at >= ttlMs) {
+      value = readMaxSpokenChars()
+      at = now
+    }
+    return value
+  }
+}
+
 export function createVoiceSpeaker(opts: VoiceSpeakerOptions = {}): VoiceSpeaker {
   const queue = opts.queue ?? createProcessQueue()
   const noteSpoken = opts.noteSpoken ?? realNoteSpoken
   const enabled = opts.enabled ?? voiceListenActive
   const log = opts.log ?? logForDebugging
   const mode = opts.mode ?? cachedSpeakMode()
+  const maxChars = opts.maxChars ?? cachedMaxChars()
   const trace = opts.trace ?? voiceTrace
   /** The last human message of the transcript came by voice and asks for an answer. */
   let voicePermit = false
@@ -434,7 +476,7 @@ export function createVoiceSpeaker(opts: VoiceSpeakerOptions = {}): VoiceSpeaker
   const seen = new Set<string>()
   /** Message ids that streamed: the transcript hook must not speak them again. */
   const streamed = new Set<string>()
-  const streams = new Map<string, { st: SpokenStreamState; sent: number }>()
+  const streams = new Map<string, { st: SpokenStreamState; sent: number; max: number }>()
   /** Blocks that will not speak any more (ended, or cut by a barge-in). */
   const doneKeys = new Set<string>()
   let generation = 0
@@ -458,7 +500,7 @@ export function createVoiceSpeaker(opts: VoiceSpeakerOptions = {}): VoiceSpeaker
     const key = `${msgId}:${index}`
     const s = streams.get(key)
     if (!s) return 0
-    const chunks = takeSpokenChunks(s.st, final)
+    const chunks = takeSpokenChunks(s.st, final, s.max)
     chunks.forEach((text, i) => {
       const fin = s.st.done && i === chunks.length - 1
       sayChunk(text, { stream: key, fin })
@@ -484,7 +526,7 @@ export function createVoiceSpeaker(opts: VoiceSpeakerOptions = {}): VoiceSpeaker
         remember(streamed, msgId)
         if (doneKeys.has(key)) return 0 // block already finished or cut by a barge-in
         if (!allowed()) return 0 // nobody asked this session to speak (streams already started finish)
-        s = { st: newSpokenStream(), sent: 0 }
+        s = { st: newSpokenStream(), sent: 0, max: maxChars() }
         streams.set(key, s)
       }
       s.st.raw += text
@@ -518,7 +560,7 @@ export function createVoiceSpeaker(opts: VoiceSpeakerOptions = {}): VoiceSpeaker
       }
       let n = 0
       for (const b of blocks) {
-        const text = pickSpokenText(b)
+        const text = pickSpokenText(b, maxChars())
         if (!text) continue
         n += 1
         sayChunk(text, {})

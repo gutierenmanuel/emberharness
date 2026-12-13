@@ -55,6 +55,8 @@ La escucha nativa (`src/utils/voiceListenRuntime.ts`) hace que lo que dice la pe
 | `on` | Todo lo que se dice cerca de los micrófonos de casa: lanza el hijo `stream_voice_dictation.py` del registry y toma el candado de voz (solo una sesión escucha así). | `/escucha on`, `FNHARNESS_VOICE_LISTEN=1` o `=on` |
 | `ptt` (pulsar para hablar) | Nada de casa: no hay hijo ni candado. Su única entrada de voz es el dictado de chati: tecla **F9** (alterna) o un toque en el botón del colgante Omi, que el puente traduce a la misma API de chati (`/v1/dictado/start|stop` con `emberh_pid` = esta sesión). El dictado llega por el canal de dictado externo (`docs/EXTERNAL_DICTATION.md`). | `/escucha ptt`, `FNHARNESS_VOICE_LISTEN=ptt` |
 
+Lo que se dice de cada respuesta es el primer párrafo de cada bloque de texto: un resumen hablado de hasta 4-5 frases que nombra todos los puntos clave con sus datos (la regla va en el system prompt, `VOICE_SPEAK_PROMPT`). Tope: `max_hablado_chars` de `~/.config/fnharness/voces.json` (por defecto 700 caracteres, unos 45 s, el tope de una locución en la cola), siempre cortado en final de frase. Las respuestas nativas no se cortan entre sí en la cola: el primer párrafo de los bloques intermedios de un turno se encola detrás del anterior.
+
 `/escucha` sin argumentos (o `estado`) muestra el modo. Cambiar de `on` a `ptt` (o al revés) sustituye el modo sin cortar la voz que esté sonando: `ptt` mata el hijo y suelta el candado; `on` quita el modo ptt y lanza el hijo (si el candado lo tiene otra sesión, se vuelve al modo anterior y se avisa). `SessionConfig` acepta `voiceListen`: `on`, `ptt` u `off`; encender (`on` o `ptt`) pide confirmación.
 
 Qué pasa en `ptt`:
