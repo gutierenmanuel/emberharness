@@ -92,6 +92,7 @@ describe('statusline.sh', () => {
     expect(l2).toContain('$1.234')
     expect(l2).toContain('5h █░░░░░░░░░ 12%')
     expect(l3).toContain('ventana 200k')
+    expect(l3).toContain('última ↓20k/↑1')
     expect(l3).not.toContain('↯')
   })
 
@@ -235,12 +236,20 @@ describe('statusline.sh', () => {
     }
     const withSession = { ...claude, session_id: 'abc-123' }
 
-    test('shows the alias as a chip on the first line, without its emoji', () => {
+    test('shows the alias as a chip on the first line, with its animal emoji', () => {
       const root = fakeRegistry('print("🐶 perro grande")\n')
       const lines = render(withSession, { FN_REGISTRY_ROOT: root })
-      expect(lines[0]).toStartWith(' perro grande  │ claude › Sonnet 5.5')
-      expect(lines.join('\n')).not.toContain('🐶')
+      expect(lines[0]).toStartWith(' 🐶 perro grande  │ claude › Sonnet 5.5')
       expect(lines[2]).toContain('emberh --resume abc-123')
+    })
+
+    test('the emoji counts as two columns when fitting the width', () => {
+      const root = fakeRegistry('print("🐶 perro grande")\n')
+      const lines = render(withSession, { FN_REGISTRY_ROOT: root }, 60)
+      // ancho visible: cada emoji ocupa 2 columnas en la terminal
+      const cols = (l: string) => [...l].reduce((n, ch) => n + (/\p{Extended_Pictographic}/u.test(ch) ? 2 : 1), 0)
+      for (const l of lines) expect(cols(l)).toBeLessThanOrEqual(58)
+      expect(lines[0]).toContain('🐶 perro grande')
     })
 
     test('passes its own pid so the registry can find the session', () => {
