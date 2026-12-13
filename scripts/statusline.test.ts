@@ -10,12 +10,12 @@ import { join, resolve } from 'path'
 const SCRIPT = resolve(import.meta.dir, '..', 'statusline.sh')
 const strip = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '')
 
-function render(input: object, env: Record<string, string> = {}): string[] {
+function render(input: object, env: Record<string, string> = {}, columns = 400): string[] {
   const proc = Bun.spawnSync(['bash', SCRIPT], {
     // Outside any repo: the script shows the git branch of its cwd, and a branch
     // name (e.g. quick/…-opus) must not leak into the assertions.
     cwd: mkdtempSync(join(tmpdir(), 'fnh-sl-cwd-')),
-    stdin: new TextEncoder().encode(JSON.stringify(input)),
+    stdin: new TextEncoder().encode(JSON.stringify({ terminal: { columns }, ...input })),
     env: { ...process.env, CLAUDE_CONFIG_DIR: mkdtempSync(join(tmpdir(), 'fnh-sl-')), ...env },
   })
   expect(proc.exitCode).toBe(0)
@@ -63,37 +63,36 @@ const claude = {
 describe('statusline.sh', () => {
   test('local account: model, real window, compact threshold, output cap, server and speed', () => {
     const [l1, l2, l3] = render(qwen)
-    expect(l1).toContain('qwen36-35b-heretic-q4km [qwen36]')
-    expect(l1).toContain('28%')
-    expect(l1).toContain('(9k/32k)')
-    expect(l1).toContain('⟳29.5k')
+    expect(l1).toContain('qwen36 › qwen36-35b-heretic-q4km')
+    expect(l1).toContain('● en línea')
+    expect(l2).toContain('28%')
+    expect(l2).toContain('9k/32k')
+    expect(l2).toContain('⟳29.5k')
     expect(l2).toContain('local · sin coste')
-    expect(l2).not.toContain('Limits')
-    expect(l3).toContain('qwen36 Qwen3.6 35B heretic (local) @ localhost:8090 ● en línea')
+    expect(l2).not.toContain('5h')
+    expect(l3).toContain('Qwen3.6 35B heretic (local) @ localhost:8090')
     expect(l3).toContain('ventana 32k (servidor)')
     expect(l3).toContain('salida máx 4k')
-    expect(l3).toContain('autocompacta a 29.5k')
-    expect(l3).toContain('⚡ TTFT 0.42 s · gen 42.0 tok/s · lectura 1500 tok/s · espec. 75%')
+    expect(l3).toContain('↯ TTFT 0.42 s · gen 42.0 tok/s · lectura 1500 tok/s · espec. 75%')
     expect(l1 + l2 + l3).not.toMatch(/200k|claude|opus|sonnet/i)
   })
 
   test('server down and no measurements yet', () => {
     const down = { ...qwen, fnharness: { ...qwen.fnharness, server: { online: false, n_ctx: null, age_s: 1 }, speed: null, context: { ...qwen.fnharness.context, source: 'preset' } } }
-    const l3 = render(down)[2]!
-    expect(l3).toContain('○ sin respuesta')
+    const [l1, , l3] = render(down)
+    expect(l1).toContain('○ sin respuesta')
     expect(l3).toContain('ventana 32k (preset)')
     expect(l3).toContain('sin medidas aún')
   })
 
   test('claude account keeps cost and limits, no speed line', () => {
     const [l1, l2, l3] = render(claude)
-    expect(l1).toContain('Sonnet 5.5 [claude]')
-    expect(l1).toContain('(20k/200k)')
+    expect(l1).toContain('claude › Sonnet 5.5')
+    expect(l2).toContain('20k/200k')
     expect(l2).toContain('$1.234')
-    expect(l2).toContain('Limits')
-    expect(l3).toContain('claude Anthropic')
+    expect(l2).toContain('5h █░░░░░░░░░ 12%')
     expect(l3).toContain('ventana 200k')
-    expect(l3).not.toContain('⚡')
+    expect(l3).not.toContain('↯')
   })
 
   describe('limites 5h/7d segun el tipo de backend, no segun el id', () => {
@@ -102,33 +101,30 @@ describe('statusline.sh', () => {
 
     test('claude nativa: Limits con 5h y 7d', () => {
       const l2 = render(withAccount({ id: 'claude' }))[1]!
-      expect(l2).toContain('Limits')
-      expect(l2).toContain('5h:42%')
-      expect(l2).toContain('7d:17%')
+      expect(l2).toContain('5h ████░░░░░░ 42%')
+      expect(l2).toContain('7d ██░░░░░░░░ 17%')
     })
 
     test('claude-aurgi (kind anthropic, otro id): tambien Limits con 5h y 7d y su id en la linea 3', () => {
-      const [, l2, l3] = render(withAccount({ id: 'claude-aurgi' }))
-      expect(l2).toContain('Limits')
-      expect(l2).toContain('5h:42%')
-      expect(l2).toContain('7d:17%')
-      expect(l3).toContain('claude-aurgi Anthropic')
+      const [l1, l2] = render(withAccount({ id: 'claude-aurgi' }))
+      expect(l2).toContain('5h ████░░░░░░ 42%')
+      expect(l2).toContain('7d ██░░░░░░░░ 17%')
+      expect(l1).toContain('claude-aurgi › Sonnet 5.5')
     })
 
     test('provider anthropic explicito tambien cuenta como Claude', () => {
-      expect(render(withAccount({ id: 'otra', provider: 'anthropic' }))[1]).toContain('5h:42%')
+      expect(render(withAccount({ id: 'otra', provider: 'anthropic' }))[1]).toContain('5h ████░░░░░░ 42%')
     })
 
     test('cuenta no Anthropic (provider propio): sin Limits', () => {
       const out = render(withAccount({ id: 'zcode', provider: 'zai-coding-plan', base_url: 'https://api.z.ai/api/coding/paas/v4' })).join('\n')
-      expect(out).not.toContain('Limits')
-      expect(out).not.toContain('5h:42%')
+      expect(out).not.toContain('42%')
     })
 
     test('cuenta con URL propia o local, aunque no traiga provider: sin Limits', () => {
-      expect(render(withAccount({ id: 'x', base_url: 'https://api.venice.ai/api/v1' })).join('\n')).not.toContain('Limits')
+      expect(render(withAccount({ id: 'x', base_url: 'https://api.venice.ai/api/v1' })).join('\n')).not.toContain('42%')
       expect(render(withAccount({ id: 'y', local: true }))
-        .join('\n')).not.toContain('Limits')
+        .join('\n')).not.toContain('42%')
     })
 
     test('el correo de claude-aurgi sale de su config importado, no del de otra cuenta', () => {
@@ -141,7 +137,7 @@ describe('statusline.sh', () => {
       const tmp = mkdtempSync(join(tmpdir(), 'fnh-tmp-'))
       const env = { HOME: home, TMPDIR: tmp, CLAUDE_CONFIG_DIR: '' }
       const out = render(withAccount({ id: 'claude-aurgi', email: null }), env).join('\n')
-      expect(out).toContain('claude-aurgi Anthropic aurgi@example.com')
+      expect(out).toContain('Anthropic aurgi@example.com')
       expect(out).not.toContain('principal@example.com')
     })
   })
@@ -157,13 +153,13 @@ describe('statusline.sh', () => {
 
     test('el correo del JSON se pinta junto a la etiqueta de la cuenta', () => {
       const l3 = render(withEmail('persona@example.com'))[2]!
-      expect(l3).toContain('claude Anthropic persona@example.com')
+      expect(l3).toContain('Anthropic persona@example.com')
       expect(l3).toContain('ventana 200k')
     })
 
     test('sin correo la linea queda como siempre', () => {
-      expect(render(withEmail(null))[2]).toContain('claude Anthropic │ ventana 200k')
-      expect(render(claude)[2]).toContain('claude Anthropic │ ventana 200k')
+      expect(render(withEmail(null))[2]).not.toContain('Anthropic')
+      expect(render(claude)[2]).toContain('ventana 200k')
     })
 
     test('cuenta OpenAI-compatible con correo: va tras la etiqueta y antes de la URL', () => {
@@ -174,7 +170,7 @@ describe('statusline.sh', () => {
     test('respaldo: sin correo en el JSON lo lee de <config>/.claude.json y nunca imprime el token', () => {
       const env = fakeConfig('respaldo@example.com')
       const out = render(claude, env).join('\n')
-      expect(out).toContain('claude Anthropic respaldo@example.com')
+      expect(out).toContain('Anthropic respaldo@example.com')
       expect(out).not.toContain('SECRETO')
       // segunda pasada: misma salida, ahora desde la cache
       expect(render(claude, env).join('\n')).toContain('respaldo@example.com')
@@ -187,7 +183,31 @@ describe('statusline.sh', () => {
 
     test('sin bloque .fnharness (binario oficial) y con correo en el config aparece la linea de cuenta', () => {
       const lines = render({ ...common, model: { display_name: 'X' } }, fakeConfig('oficial@example.com'))
-      expect(lines.some(l => l.includes('claude Anthropic oficial@example.com'))).toBe(true)
+      expect(lines.some(l => l.includes('Anthropic oficial@example.com'))).toBe(true)
+    })
+  })
+
+  describe('ancho, permisos y escucha', () => {
+    test('a 80 columnas ninguna linea se pasa del ancho y se quitan los datos menos utiles', () => {
+      const input = { ...claude, session_id: 'abc-123', fnharness: { ...claude.fnharness, account: { ...claude.fnharness.account, email: 'persona@example.com' } } }
+      const lines = render(input, { FN_REGISTRY_ROOT: mkdtempSync(join(tmpdir(), 'fnh-empty-')) }, 80)
+      for (const l of lines) expect([...l].length).toBeLessThanOrEqual(78)
+      expect(lines[1]).toContain('ctx')
+      expect(lines.join('\n')).not.toContain('--resume')
+    })
+
+    test('bypass se marca en la linea de identidad', () => {
+      expect(render({ ...claude, permission_mode: 'bypassPermissions' })[0]).toContain(' BYPASS ')
+      expect(render({ ...claude, permission_mode: 'default' })[0]).not.toContain('BYPASS')
+    })
+
+    test('estado de la escucha: off, on, ptt y hablando', () => {
+      const v = (voice: object) => render({ ...claude, fnharness: { ...claude.fnharness, voice } })[0]!
+      expect(v({ listening: false, speaking: false, mode: null, focus: null })).toContain('○ voz off')
+      expect(v({ listening: true, speaking: false, mode: 'on', focus: null })).toContain('● escucha')
+      expect(v({ listening: true, speaking: false, mode: 'ptt', focus: null })).toContain('◉ ptt')
+      expect(v({ listening: true, speaking: true, mode: 'on', focus: null })).toContain('▶ hablando')
+      expect(v({ listening: true, speaking: false, mode: 'on', focus: { target: 'x', label: 'oso naranja' } })).toContain('→ oso naranja')
     })
   })
 
@@ -195,12 +215,12 @@ describe('statusline.sh', () => {
     const hosted = { ...qwen, fnharness: { ...qwen.fnharness, account: { ...qwen.fnharness.account, id: 'deepseek', local: false, base_url: 'https://api.deepseek.com/v1' }, server: null, speed: null, cost: { kind: 'unpriced' } } }
     const [, l2, l3] = render(hosted)
     expect(l2).toContain('sin tarifa')
-    expect(l3).not.toContain('⚡')
+    expect(l3).not.toContain('↯')
   })
 
   test('without a known window it prints ? instead of assuming 200k', () => {
-    const [l1] = render({ ...common, model: { display_name: 'X' } })
-    expect(l1).toContain('/?)')
+    const [, l2] = render({ ...common, model: { display_name: 'X' } })
+    expect(l2).toContain('/?')
   })
 
   describe('alias hablable de la sesion', () => {
@@ -215,25 +235,25 @@ describe('statusline.sh', () => {
     }
     const withSession = { ...claude, session_id: 'abc-123' }
 
-    test('shows the alias after the resume command, separated', () => {
+    test('shows the alias as a chip on the first line, without its emoji', () => {
       const root = fakeRegistry('print("🐶 perro grande")\n')
       const lines = render(withSession, { FN_REGISTRY_ROOT: root })
-      const resume = lines.find(l => l.includes('emberh --resume'))
-      expect(resume).toBe('  🔗 emberh --resume abc-123 │ 🐶 perro grande')
+      expect(lines[0]).toStartWith(' perro grande  │ claude › Sonnet 5.5')
+      expect(lines.join('\n')).not.toContain('🐶')
+      expect(lines[2]).toContain('emberh --resume abc-123')
     })
 
     test('passes its own pid so the registry can find the session', () => {
       const root = fakeRegistry('import sys\nprint("args=" + " ".join(sys.argv[1:]))\n')
       const lines = render(withSession, { FN_REGISTRY_ROOT: root })
-      expect(lines.find(l => l.includes('emberh --resume'))).toMatch(/│ args=.*--from-pid \d+/)
+      expect(lines[0]).toMatch(/args=.*--from-pid \d+/)
     })
 
-    test('a failing or missing alias script leaves the resume line untouched', () => {
+    test('a failing or missing alias script leaves the bar without a chip', () => {
       for (const root of [fakeRegistry('import sys\nsys.exit(1)\n'), mkdtempSync(join(tmpdir(), 'fnh-empty-'))]) {
         const lines = render(withSession, { FN_REGISTRY_ROOT: root })
-        expect(lines.find(l => l.includes('emberh --resume'))).toBe('  🔗 emberh --resume abc-123')
-        // lo demas de la barra sigue igual
-        expect(lines.join('\n')).toContain('Sonnet 5.5')
+        expect(lines[0]).toStartWith('claude › Sonnet 5.5')
+        expect(lines[2]).toContain('emberh --resume abc-123')
       }
     })
 

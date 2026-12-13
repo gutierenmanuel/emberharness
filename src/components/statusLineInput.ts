@@ -302,6 +302,10 @@ function buildFor(args: StatusLineInputArgs, mainLoopModel: string, routedAccoun
       remaining_percentage: mockPct != null ? 100 - mockPct : contextPercentages.remaining,
     },
     exceeds_200k_tokens: exceeds200kTokens,
+    // Modo de permisos y ancho de la terminal: statusline.sh pinta el aviso de bypass y
+    // reparte los datos por prioridad para que nada quede cortado.
+    permission_mode: permissionMode,
+    terminal: { columns: process.stdout.columns ?? null },
     fnharness: buildFnharnessStatus(runtimeModel, contextWindowSize, perfil, isAgent),
     ...((rateLimits.five_hour || rateLimits.seven_day) && { rate_limits: rateLimits }),
     ...(isVimModeEnabled() && { vim: { mode: vimMode ?? 'INSERT' } }),
