@@ -67,6 +67,33 @@ describe('control over the socket', () => {
       if (prev !== undefined) process.env.FNHARNESS_SESSION_CONFIG = prev
     }
   })
+  test('ptt desde ptt-conversacion no pide confirmación; desde otro emisor o con on/permissionMode sí', async () => {
+    const prev = process.env.FNHARNESS_SESSION_CONFIG
+    const prevDict = process.env.FNHARNESS_DICTATION
+    process.env.FNHARNESS_SESSION_CONFIG = '1'
+    process.env.FNHARNESS_DICTATION = '0' // si se aplica, falla sin arrancar voz
+    const store = createStore(getDefaultAppState())
+    registerSessionConfigHost({ getAppState: store.getState, setAppState: store.setState })
+    clearCommandQueue()
+    try {
+      const ok = await handleControlRequest({ type: 'control', op: 'voiceListen', value: 'ptt', from: 'ptt-conversacion' })
+      expect(ok.needsConfirm).toBe(false)
+      expect(ok.error).toContain('FNHARNESS_DICTATION=0')
+      expect(getCommandQueueSnapshot().length).toBe(0)
+      const otro = await handleControlRequest({ type: 'control', op: 'voiceListen', value: 'ptt', from: 'chati' })
+      expect(otro).toMatchObject({ ok: true, applied: false, needsConfirm: true })
+      const on = await handleControlRequest({ type: 'control', op: 'voiceListen', value: 'on', from: 'ptt-conversacion' })
+      expect(on).toMatchObject({ ok: true, applied: false, needsConfirm: true })
+      const pm = await handleControlRequest({ type: 'control', op: 'permissionMode', value: 'bypassPermissions', from: 'ptt-conversacion' })
+      expect(pm).toMatchObject({ ok: true, applied: false, needsConfirm: true })
+      clearCommandQueue()
+    } finally {
+      if (prev !== undefined) process.env.FNHARNESS_SESSION_CONFIG = prev
+      else delete process.env.FNHARNESS_SESSION_CONFIG
+      if (prevDict !== undefined) process.env.FNHARNESS_DICTATION = prevDict
+      else delete process.env.FNHARNESS_DICTATION
+    }
+  })
   test('lo que pide confirmación se encola como meta y no se aplica', async () => {
     const prev = process.env.FNHARNESS_SESSION_CONFIG
     process.env.FNHARNESS_SESSION_CONFIG = '1'

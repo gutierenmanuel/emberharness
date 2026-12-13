@@ -37,6 +37,7 @@ import {
   buildConfirmRequestText,
   getSessionConfigHost,
   isSessionConfigEnabled,
+  PTT_TRUSTED_SENDER,
   readSessionConfig,
 } from './sessionConfig.js'
 
@@ -196,7 +197,8 @@ export async function handleControlRequest(req: UdsControlRequest): Promise<UdsC
     if (!host) return { ok: false, error: 'session not ready' }
     return { ok: true, applied: false, needsConfirm: false, state: readSessionConfig(host.getAppState()) }
   }
-  const r = await applySessionConfig({ op: req.op, value: req.value, origin: 'socket', confirmed: false, from: req.from }, host)
+  const trustedPtt = req.from === PTT_TRUSTED_SENDER
+  const r = await applySessionConfig({ op: req.op, value: req.value, origin: 'socket', confirmed: false, from: req.from, trustedPtt }, host)
   if (r.ok && r.needsConfirm) {
     deliverInboundMessage({ type: 'message', text: buildConfirmRequestText(r, req.from), from: req.from })
   }
