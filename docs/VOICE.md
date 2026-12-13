@@ -45,3 +45,24 @@ FNHARNESS_VOICE_PCM_FILE=/tmp/p.pcm emberh      # mantener Espacio unos segundos
 ## Tests
 
 `src/services/vozLabSTT.test.ts`: segmentador por silencio, mapeo parcial → interim y final → definitivo, y el cliente WebSocket contra un servidor falso (config, audio, `end`, finals en orden, error fatal si no hay servidor).
+
+## Modo escucha de la sesión: `/escucha on | ptt | off | estado`
+
+La escucha nativa (`src/utils/voiceListenRuntime.ts`) hace que lo que dice la persona entre en la sesión como un mensaje suyo (origen `voice`) y que la respuesta se diga en voz alta (una sola voz a la vez, con corte al hablar encima; el primer párrafo va por la cola de voz). Tiene dos modos:
+
+| Modo | Qué oye la sesión | Cómo arranca |
+|---|---|---|
+| `on` | Todo lo que se dice cerca de los micrófonos de casa: lanza el hijo `stream_voice_dictation.py` del registry y toma el candado de voz (solo una sesión escucha así). | `/escucha on`, `FNHARNESS_VOICE_LISTEN=1` o `=on` |
+| `ptt` (pulsar para hablar) | Nada de casa: no hay hijo ni candado. Su única entrada de voz es el dictado de chati: tecla **F9** (alterna) o un toque en el botón del colgante Omi, que el puente traduce a la misma API de chati (`/v1/dictado/start|stop` con `emberh_pid` = esta sesión). El dictado llega por el canal de dictado externo (`docs/EXTERNAL_DICTATION.md`). | `/escucha ptt`, `FNHARNESS_VOICE_LISTEN=ptt` |
+
+`/escucha` sin argumentos (o `estado`) muestra el modo. Cambiar de `on` a `ptt` (o al revés) sustituye el modo sin cortar la voz que esté sonando: `ptt` mata el hijo y suelta el candado; `on` quita el modo ptt y lanza el hijo (si el candado lo tiene otra sesión, se vuelve al modo anterior y se avisa). `SessionConfig` acepta `voiceListen`: `on`, `ptt` u `off`; encender (`on` o `ptt`) pide confirmación.
+
+Qué pasa en `ptt`:
+
+1. Al llegar un `begin` de dictado se corta la voz que suene (igual que un `speech_start` con `barge: true`: la persona pulsa para hablar, así que la sesión se calla), y la línea de estado de voz dice `🎙 dictando…` mientras la toma está abierta. Lo que se va diciendo se ve en el prompt (confirmado normal, provisional tenue), como en cualquier dictado externo.
+2. Al llegar el `end` con texto no vacío, la frase **se envía sola** como mensaje de voz (origen `voice`, mic `dictado`), sin pulsar Enter, y el texto dictado se quita del prompt (lo que la persona tuviera escrito alrededor no se toca). Un `end` vacío, un `cancel`, tecleo encima del dictado o la caducidad de la toma no envían nada.
+3. La respuesta de ese turno se dice en voz alta exactamente igual que en `on` (según `hablar` de `~/.config/fnharness/voces.json`, por defecto `voz`: se contestan los turnos de voz). Los turnos tecleados no se hablan.
+4. En reposo la línea dice `🎙 ptt: F9 o toque en el Omi`.
+5. Mientras `ptt` esté activo la sesión escribe `$XDG_RUNTIME_DIR/voz-ptt-sesion.json` (`{"pid": <pid>, "since": <epoch en segundos>}`) para que el puente del Omi sepa a qué sesión dirigir el dictado. Se borra al apagar la escucha, al salir de `ptt` o al cerrar la sesión, solo si el fichero sigue siendo de esta sesión (si otra entró en `ptt` después, es suyo).
+
+`ptt` necesita el canal de dictado externo: con `FNHARNESS_DICTATION=0` no se enciende. Aparte, un dictado externo que cierre con `"submit": true` envía el prompt solo en cualquier modo (`docs/EXTERNAL_DICTATION.md`); en `ptt` el envío lo hace la propia sesión como mensaje de voz, así que no se duplica.

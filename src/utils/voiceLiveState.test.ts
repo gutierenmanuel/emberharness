@@ -13,6 +13,8 @@ import {
   voiceLiveExpire,
   voiceLiveFragment,
   voiceLiveKept,
+  voiceLivePttReady,
+  voiceLivePttTake,
   voiceLiveNextExpiry,
   voiceLivePartial,
   voiceLivePartialEnd,
@@ -275,5 +277,26 @@ describe('parciales de transcriptor_vivo', () => {
     expect(voiceLineView(getVoiceLive(), 0).kind).toBe('kept')
     expect(voiceLiveExpire(Date.now() + SENT_TTL_MS + 1)).toBe(true)
     expect(getVoiceLive().phase).toBe('listening')
+  })
+})
+
+describe('modo ptt', () => {
+  test('reposo muestra cómo hablar, la toma abierta dice dictando y al enviar vuelve a la pista', () => {
+    voiceLivePttReady()
+    expect(voiceLineView(getVoiceLive(), 0).kind).toBe('ptt-idle')
+    voiceLivePttTake(true)
+    expect(voiceLineView(getVoiceLive(), 2)).toMatchObject({ kind: 'ptt-take', waiting: 2 })
+    voiceLiveSent(10)
+    voiceLivePttTake(false)
+    expect(voiceLineView(getVoiceLive(), 0).kind).toBe('sent')
+    voiceLiveExpire(Date.now() + SENT_TTL_MS + 1)
+    expect(voiceLineView(getVoiceLive(), 0).kind).toBe('ptt-idle')
+    voiceLiveReset()
+    expect(voiceLineView(getVoiceLive(), 0).kind).toBe('off')
+  })
+  test('sin ptt, una toma no hace nada', () => {
+    voiceLiveReady()
+    voiceLivePttTake(true)
+    expect(voiceLineView(getVoiceLive(), 0).kind).toBe('listening')
   })
 })

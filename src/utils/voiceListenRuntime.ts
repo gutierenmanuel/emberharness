@@ -30,12 +30,21 @@
  * it with backoff when it dies and enqueues every utterance in the command
  * queue. Only one fnharness session at a time listens (lock file with PID).
  *
- * Off unless FNHARNESS_VOICE_LISTEN=1 (the REPL hook decides). Privacy: what
+ * Two modes. `on`: the child above listens all the time. `ptt` (push to talk, `/escucha ptt`): NO child and no
+ * lock, the session hears nothing of the house; its only voice input is the dictation of chati (key F9, or a
+ * touch on the Omi button that the bridge turns into the same chati API with this session's pid), which arrives
+ * over the session socket as a dictation take (externalDictation.ts: begin / update / end). In `ptt`: a `begin`
+ * cuts the spoken output (barge-in), the live words show in the prompt (dim) and the line says `dictando…`, and
+ * the `end` with text SENDS the phrase by itself as a voice message (origin voice, so the answer is spoken exactly
+ * as in `on`; typed turns are not). While in `ptt` the session writes `$XDG_RUNTIME_DIR/voz-ptt-sesion.json`
+ * (`{"pid","since"}`, `since` in epoch seconds) so the Omi bridge knows which session to aim the dictation at.
+ *
+ * Off unless FNHARNESS_VOICE_LISTEN=1|on|ptt (the REPL hook decides). Privacy: what
  * is said is never written to a log from here, only counters and lengths.
  */
 
 import { spawn as nodeSpawn, type ChildProcess } from 'child_process'
-import { closeSync, openSync, readFileSync, unlinkSync, writeSync } from 'fs'
+import { closeSync, openSync, readFileSync, unlinkSync, writeFileSync, writeSync } from 'fs'
 import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import { createInterface } from 'readline'
@@ -44,6 +53,7 @@ import { logForDebugging } from './debug.js'
 import { enqueue as realEnqueue, getCommandQueue, remove as removeQueued } from './messageQueueManager.js'
 import { sanitizeMic, type VoiceOrigin } from './voiceOrigin.js'
 import { voiceTrace } from './voiceTrace.js'
+import { externalDictation, type DictationObserver } from './externalDictation.js'
 import { createVoiceInputBridge, type VoiceInputBridge } from './voiceInputBridge.js'
 import {
   voiceLiveDiscard,
@@ -51,6 +61,8 @@ import {
   voiceLiveKept,
   voiceLivePartial,
   voiceLivePartialEnd,
+  voiceLivePttReady,
+  voiceLivePttTake,
   voiceLiveReady,
   voiceLiveReset,
   voiceLiveSent,
@@ -250,6 +262,17 @@ export function defaultBackoff(attempt: number): number {
   return Math.min(30_000, 1000 * 2 ** Math.max(0, attempt - 1))
 }
 
+/** Listening modes: always listening (`on`) or push to talk (`ptt`, dictation only). */
+export type VoiceListenMode = 'on' | 'ptt'
+
+/** Microphone name that the voice messages of the push-to-talk dictation carry. */
+export const PTT_MIC = 'dictado'
+
+/** File with the session that is in `ptt` ({"pid","since"}), read by the Omi bridge to aim the dictation. */
+export function defaultPttSessionPath(): string {
+  return join(process.env.XDG_RUNTIME_DIR || tmpdir(), 'voz-ptt-sesion.json')
+}
+
 export function defaultLockPath(): string {
   return join(process.env.XDG_RUNTIME_DIR || tmpdir(), 'fnharness-voice.lock')
 }
@@ -317,6 +340,12 @@ export type VoiceListenOptions = {
   onSpeechStart?: (e: SpeechStartInfo) => void
   /** A chunk of the person's speech arrived (live text); counters only. */
   onFragment?: (e: { mic: string; chars: number }) => void
+  /** `on` (default) or `ptt` (no child: only the dictation takes of chati; see the header). */
+  mode?: VoiceListenMode
+  /** Where `ptt` writes its session file (tests). */
+  pttSessionPath?: string
+  /** Dictation channel `ptt` observes (tests); default the session's `externalDictation`. */
+  dictation?: { setObserver: (obs: DictationObserver | null) => void }
   /** Called after the command was enqueued (e.g. to wake the queue processor). */
   onUtterance?: (e: { mic: string; chars: number }) => void
   spawn?: typeof nodeSpawn
@@ -347,6 +376,8 @@ export type VoiceStatus = {
   routed: number
   /** Utterances glued to a voice message still waiting in the queue (one message for the whole burst). */
   glued: number
+  /** `on` / `ptt` while running; null when off. */
+  mode: VoiceListenMode | null
 }
 
 /** The `voice` block of the status bar: microphone state, never text. */
@@ -356,6 +387,8 @@ export type VoiceStatusJson = {
   last: { mic: string; at: number } | null
   /** Destination of the voice ("self" = this session); null when unknown. */
   focus: VoiceFocus | null
+  /** `on` / `ptt`; null when off. */
+  mode: VoiceListenMode | null
 }
 
 export function voiceStatusJson(s: VoiceStatus): VoiceStatusJson {
@@ -364,6 +397,7 @@ export function voiceStatusJson(s: VoiceStatus): VoiceStatusJson {
     speaking: s.speaking,
     last: s.lastMic !== null && s.lastAt !== null ? { mic: s.lastMic, at: s.lastAt } : null,
     focus: s.focus,
+    mode: s.running ? s.mode : null,
   }
 }
 
@@ -380,9 +414,12 @@ const IDLE_STATUS: VoiceStatus = {
   focus: null,
   routed: 0,
   glued: 0,
+  mode: null,
 }
 
-export type VoiceStartResult = { started: true } | { started: false; reason: 'locked' | 'already_running' | 'empty_cmd' }
+export type VoiceStartResult =
+  | { started: true }
+  | { started: false; reason: 'locked' | 'already_running' | 'empty_cmd' | 'no_dictation' }
 
 export type VoiceListener = {
   start: () => VoiceStartResult
@@ -412,6 +449,10 @@ export function createVoiceListener(opts: VoiceListenOptions = {}): VoiceListene
   let lastAt: number | null = null
   let focus: VoiceFocus | null = null
   let routed = 0
+  const mode: VoiceListenMode = opts.mode ?? 'on'
+  const pttPath = opts.pttSessionPath ?? defaultPttSessionPath()
+  const dictation = opts.dictation ?? externalDictation
+  let pttFileOwned = false
   let attempt = 0
   let timer: ReturnType<typeof setTimeout> | null = null
   let startedAt = 0
@@ -461,17 +502,67 @@ export function createVoiceListener(opts: VoiceListenOptions = {}): VoiceListene
           log(`[voice] frase #${utterances} (${ev.text.length} car.) se queda en el prompt: la persona escribió encima`)
           return
         }
-        const joined = glueVoiceIntoQueue(queueAccess, ev.text, ev.mic)
-        const cmd = joined ?? buildVoiceCommand(ev.text, ev.mic)
-        enqueueFn(cmd)
-        voiceLiveSent(ev.text.length)
-        if (joined) glued += 1
-        log(`[voice] frase #${utterances} (${ev.text.length} car.)${joined ? ' pegada a la anterior' : ''}`)
-        opts.onUtterance?.({ mic: ev.mic, chars: ev.text.length })
+        deliver(ev.text, ev.mic)
       }
     } catch (e) {
       log(`[voice] error procesando evento: ${(e as Error).name}`)
     }
+  }
+
+  /** Enqueues one phrase as a voice message (glued to one still waiting) and counts it; never logs the text. */
+  function deliver(text: string, mic: string): void {
+    speaking = false
+    lastMic = mic
+    lastAt = Date.now()
+    const joined = glueVoiceIntoQueue(queueAccess, text, mic)
+    enqueueFn(joined ?? buildVoiceCommand(text, mic))
+    voiceLiveSent(text.length)
+    if (joined) glued += 1
+    log(`[voice] frase #${utterances} (${text.length} car.)${joined ? ' pegada a la anterior' : ''}`)
+    opts.onUtterance?.({ mic, chars: text.length })
+  }
+
+  // ── ptt: no child; the takes of the dictation channel are the voice ──
+  const pttObserver: DictationObserver = {
+    onBegin() {
+      // The person presses to talk: the session shuts up, like a speech_start with barge:true.
+      voiceLivePttTake(true)
+      voiceTrace('ptt_begin', undefined, {})
+      opts.onSpeechStart?.({ mic: PTT_MIC, barge: true, bargeReason: 'ptt' })
+    },
+    onEnd(text) {
+      const said = text.trim().slice(0, MAX_UTTERANCE_CHARS)
+      if (!said) return false
+      voiceTrace('voice_utterance_recv', undefined, { chars: said.length, mic: PTT_MIC, fragments: null })
+      utterances += 1
+      deliver(said, PTT_MIC)
+      return true
+    },
+    onClose() {
+      voiceLivePttTake(false)
+    },
+  }
+  const onProcessExit = () => releasePttFile()
+
+  function writePttFile(): void {
+    try {
+      writeFileSync(pttPath, JSON.stringify({ pid: process.pid, since: Math.floor(Date.now() / 1000) }), { mode: 0o600 })
+      pttFileOwned = true
+      process.once('exit', onProcessExit)
+    } catch (e) {
+      log(`[voice] no se pudo escribir ${pttPath}: ${(e as NodeJS.ErrnoException).code ?? (e as Error).name}`)
+    }
+  }
+
+  /** Removes the session file only if it is still ours (another session may have taken `ptt` since). */
+  function releasePttFile(): void {
+    process.off('exit', onProcessExit)
+    if (!pttFileOwned) return
+    pttFileOwned = false
+    try {
+      const o = JSON.parse(readFileSync(pttPath, 'utf8')) as { pid?: unknown }
+      if (o.pid === process.pid) unlinkSync(pttPath)
+    } catch {}
   }
 
   function launch(): void {
@@ -524,6 +615,16 @@ export function createVoiceListener(opts: VoiceListenOptions = {}): VoiceListene
   return {
     start() {
       if (running) return { started: false, reason: 'already_running' }
+      if (mode === 'ptt') {
+        if (process.env.FNHARNESS_DICTATION === '0') return { started: false, reason: 'no_dictation' }
+        running = true
+        ready = true
+        dictation.setObserver(pttObserver)
+        writePttFile()
+        voiceLivePttReady()
+        log('[voice] modo ptt: sin hijo, la voz llega por el dictado de chati')
+        return { started: true }
+      }
       if (splitCommand(opts.cmd ?? process.env.FNHARNESS_VOICE_CMD ?? DEFAULT_VOICE_CMD).length === 0) {
         return { started: false, reason: 'empty_cmd' }
       }
@@ -539,6 +640,10 @@ export function createVoiceListener(opts: VoiceListenOptions = {}): VoiceListene
       return { started: true }
     },
     stop() {
+      if (mode === 'ptt' && running) {
+        dictation.setObserver(null)
+        releasePttFile()
+      }
       running = false
       if (timer) clearTimeout(timer)
       timer = null
@@ -569,6 +674,7 @@ export function createVoiceListener(opts: VoiceListenOptions = {}): VoiceListene
         focus,
         routed,
         glued,
+        mode: running ? mode : null,
       }
     },
     noteSpoken(text) {
@@ -595,9 +701,17 @@ export function setStopHandler(fn: (() => void) | undefined): void {
   stopHandler = fn
 }
 
+/** Mode the environment asks for at boot: `1` / `on` → on, `ptt` → ptt, anything else → null (off). */
+export function voiceListenEnvMode(env: NodeJS.ProcessEnv = process.env): VoiceListenMode | null {
+  const v = (env.FNHARNESS_VOICE_LISTEN ?? '').trim().toLowerCase()
+  if (v === '1' || v === 'on') return 'on'
+  if (v === 'ptt') return 'ptt'
+  return null
+}
+
 /** True when the environment asks this process to start listening (boot request only). */
 export function voiceListenEnabled(): boolean {
-  return process.env.FNHARNESS_VOICE_LISTEN === '1'
+  return voiceListenEnvMode() !== null
 }
 
 /**
@@ -621,6 +735,34 @@ export function startVoiceListen(opts: VoiceListenOptions = {}): VoiceStartResul
   const r = active.start()
   if (!r.started) active = null
   return r
+}
+
+/** What asking for a mode did: started from off, switched the running one, was already in it, or could not start. */
+export type VoiceModeResult =
+  | { kind: 'started' }
+  | { kind: 'switched'; from: VoiceListenMode }
+  | { kind: 'same' }
+  | { kind: 'failed'; reason: 'locked' | 'empty_cmd' | 'no_dictation' }
+
+/**
+ * Puts the listening in `mode`. Off → starts it. Running in the other mode → the old listener is replaced (the
+ * child of `on` is killed and its lock released, or the `ptt` observer and session file are removed) without
+ * cutting the spoken output that is playing; if the new one cannot start (`on` with the lock taken by another
+ * session) the previous mode is restored.
+ */
+export function applyVoiceListenMode(mode: VoiceListenMode, opts: VoiceListenOptions = {}): VoiceModeResult {
+  bootRetryCancel?.() // an explicit choice wins over a boot start still waiting for the lock
+  bootRetryCancel = null
+  const prev = active?.status().running ? (active.status().mode ?? 'on') : null
+  if (prev === mode) return { kind: 'same' }
+  if (prev !== null) {
+    active?.stop()
+    active = null
+  }
+  const r = startVoiceListen({ ...opts, mode })
+  if (r.started) return prev === null ? { kind: 'started' } : { kind: 'switched', from: prev }
+  if (prev !== null) startVoiceListen({ ...opts, mode: prev })
+  return { kind: 'failed', reason: r.reason === 'already_running' ? 'locked' : r.reason }
 }
 
 /** Default wait for the voice lock at boot: FNHARNESS_VOICE_LOCK_WAIT_MS or two minutes. */
@@ -670,7 +812,7 @@ export function retryVoiceStartWhileLocked(
 
 let bootRetryCancel: (() => void) | null = null
 
-/** Boot start (FNHARNESS_VOICE_LISTEN=1): waits for the lock; `/escucha off` (stopVoiceListen) cancels the wait. */
+/** Boot start (FNHARNESS_VOICE_LISTEN=1|on|ptt): waits for the lock; `/escucha off` (stopVoiceListen) cancels the wait. */
 export function startVoiceListenAtBoot(opts: VoiceListenOptions = {}): () => void {
   bootRetryCancel?.()
   const cancel = retryVoiceStartWhileLocked(() => startVoiceListen(opts))

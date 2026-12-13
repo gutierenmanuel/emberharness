@@ -18,7 +18,8 @@ import { isVoiceOrigin } from '../utils/voiceOrigin.js'
  * voice text, it stays in the prompt as theirs). The live text itself goes
  * INSIDE the prompt when it was empty (voiceInputBridge.ts); this line only
  * shows it (confirmed normal, provisional dim) when the person was typing, so
- * their text is never overwritten. Nothing is rendered when listening is off.
+ * their text is never overwritten. In push-to-talk mode it says how to talk (`ptt: F9 o toque en el Omi`) and
+ * shows `dictando…` while a take is open. Nothing is rendered when listening is off.
  */
 function VoiceLiveLineImpl(): React.ReactNode {
   const live = useSyncExternalStore(subscribeVoiceLive, getVoiceLive)
@@ -37,7 +38,14 @@ function VoiceLiveLineImpl(): React.ReactNode {
   if (v.kind === 'off') return null
   return (
     <Box paddingX={2} flexShrink={0}>
-      {v.kind === 'dictating' ? (
+      {v.kind === 'ptt-take' ? (
+        <Text>
+          <Text color="cyan">🎙 dictando…</Text>
+          <Text dimColor> · se envía al terminar{v.waiting > 0 ? ` (+${v.waiting} en cola)` : ''}</Text>
+        </Text>
+      ) : v.kind === 'ptt-idle' ? (
+        <Text dimColor>🎙 ptt: F9 o toque en el Omi</Text>
+      ) : v.kind === 'dictating' ? (
         <Text wrap="truncate-start">
           <Text color="cyan">🎙 dictando… </Text>
           <Text>{v.text}</Text>

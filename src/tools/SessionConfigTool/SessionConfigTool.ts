@@ -25,7 +25,7 @@ Input: \`op\` and, to change it, \`value\`. Allowed ops (anything else is reject
 - \`thinking\` — on | off.
 - \`permissionMode\` — default | plan | acceptEdits | dontAsk | auto | bypassPermissions. Raising permissions (acceptEdits, dontAsk, auto, bypassPermissions) asks the person first.
 - \`perfil\` — name of a /perfil profile. Always asks the person first; if it cannot apply live the session restarts.
-- \`voiceListen\` — on | off. Turns the microphone listening of this session on or off (the person's speech arrives as their own messages). \`off\` needs no confirmation; \`on\` asks the person first.
+- \`voiceListen\` — on | ptt | off. Turns the listening of this session on, off or to push to talk (the person's speech arrives as their own messages). \`on\` listens all the time; \`ptt\` listens to nothing but the dictation the person starts (F9 or a touch on the Omi) and sends it by itself. \`off\` needs no confirmation; \`on\` and \`ptt\` ask the person first.
 
 Reading and lowering model/effort need no confirmation. If the person asks for a change on ANOTHER session, do not use this tool: send it a control message over its socket instead.`
 

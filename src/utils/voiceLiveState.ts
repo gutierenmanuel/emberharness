@@ -30,6 +30,11 @@
  * sent by itself (`kept`). The utterance replaces the live text, so nothing is
  * shown twice and the message sent is the whole phrase, exactly once.
  *
+ * Push-to-talk mode (`/escucha ptt`): there is no child and no fragments; the voice comes as a dictation take
+ * (begin..end) over the session socket. `pttMode` says the session is in that mode (the idle line then explains
+ * how to talk) and `pttTake` that a take is open right now (the words appear in the prompt, dim, as in any
+ * external dictation).
+ *
  * Pure and clock-injectable; the only side effect is the change signal.
  */
 
@@ -70,6 +75,10 @@ export type VoiceLive = {
   /** Epoch ms when the last phrase was handed to the queue; chars of it (never the text). */
   sentAt: number | null
   sentChars: number
+  /** The session listens in push-to-talk mode (`/escucha ptt`). */
+  pttMode: boolean
+  /** A dictation take is open (begin received, end not yet). */
+  pttTake: boolean
 }
 
 const OFF: VoiceLive = {
@@ -87,6 +96,8 @@ const OFF: VoiceLive = {
   startedAt: null,
   sentAt: null,
   sentChars: 0,
+  pttMode: false,
+  pttTake: false,
 }
 
 let state: VoiceLive = OFF
@@ -113,6 +124,17 @@ export function appendFragment(text: string, chunk: string): string {
 
 export function voiceLiveReady(): void {
   if (state.phase === 'off') set({ ...OFF, phase: 'listening' })
+}
+
+/** Push-to-talk mode started: nothing to wait for (no child), the session is already listening to the dictation. */
+export function voiceLivePttReady(): void {
+  set({ ...OFF, phase: 'listening', pttMode: true })
+}
+
+/** A dictation take opened (`true`) or closed (`false`) in push-to-talk mode. */
+export function voiceLivePttTake(open: boolean): void {
+  if (state.phase === 'off' || !state.pttMode || state.pttTake === open) return
+  set({ ...state, pttTake: open })
 }
 
 /** The child died or listening stopped: nothing is live any more. */
@@ -254,7 +276,16 @@ export function voiceLiveNextExpiry(now: number = Date.now()): number | null {
   return null
 }
 
-export type VoiceLineKind = 'off' | 'listening' | 'dictating' | 'in-prompt' | 'sent' | 'kept' | 'queued'
+export type VoiceLineKind =
+  | 'off'
+  | 'listening'
+  | 'dictating'
+  | 'in-prompt'
+  | 'sent'
+  | 'kept'
+  | 'queued'
+  | 'ptt-idle'
+  | 'ptt-take'
 
 export type VoiceLineView = { kind: VoiceLineKind; text: string; provisional: string; waiting: number }
 
@@ -265,6 +296,7 @@ export type VoiceLineView = { kind: VoiceLineKind; text: string; provisional: st
 export function voiceLineView(s: VoiceLive, queuedVoice: number): VoiceLineView {
   const v = (kind: VoiceLineKind, text = '', provisional = '', waiting = 0): VoiceLineView => ({ kind, text, provisional, waiting })
   if (s.phase === 'off') return v('off')
+  if (s.pttTake) return v('ptt-take', '', '', queuedVoice)
   if (s.phase === 'dictating') {
     // In the prompt the text is already visible (confirmed normal, provisional dim): the line only says so.
     if (s.where === 'input') return v('in-prompt', '', '', queuedVoice)
@@ -273,5 +305,6 @@ export function voiceLineView(s: VoiceLive, queuedVoice: number): VoiceLineView 
   if (queuedVoice > 0) return v('queued', '', '', queuedVoice)
   if (s.phase === 'sent') return v('sent')
   if (s.phase === 'kept') return v('kept')
+  if (s.pttMode) return v('ptt-idle')
   return v('listening')
 }
