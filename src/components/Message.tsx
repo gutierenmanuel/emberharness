@@ -375,7 +375,7 @@ function UserMessage(t0) {
   switch (param.type) {
     case "text":
       {
-        // Voice utterances show «🎙 yo(mic): …» instead of the raw text (or the model-facing wrapper).
+        // Voice utterances show «🎙 Enmanuel(mic): …» (owner name from voiceOwnerName) instead of the raw text (or the model-facing wrapper).
         const voiceOrigin = isVoiceOrigin(message.origin) ? message.origin : null;
         const textParam = voiceOrigin ? {
           ...param,

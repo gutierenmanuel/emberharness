@@ -92,8 +92,8 @@ describe('comando y textos', () => {
     expect(w).not.toContain('NOT from your user')
     expect(w).toBe(wrapVoiceText('abre el log'))
     expect(unwrapVoiceText(w)).toBe('abre el log')
-    expect(voiceDisplayText(w, { kind: 'voice', mic: 'omi' })).toBe('🎙 yo(omi): abre el log')
-    expect(voiceDisplayText('hola', { kind: 'voice', mic: 'omi' })).toBe('🎙 yo(omi): hola')
+    expect(voiceDisplayText(w, { kind: 'voice', mic: 'omi' }, 'yo')).toBe('🎙 yo(omi): abre el log')
+    expect(voiceDisplayText('hola', { kind: 'voice', mic: 'omi' }, 'Enmanuel')).toBe('🎙 Enmanuel(omi): hola')
   })
   test('splitCommand y backoff', () => {
     expect(splitCommand('a  "b c" d')).toEqual(['a', 'b c', 'd'])

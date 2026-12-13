@@ -7,6 +7,10 @@
  * is wrapped, unwrapped and labelled here, never logged.
  */
 
+import { readFileSync } from 'fs'
+import { homedir } from 'os'
+import { join } from 'path'
+
 export type VoiceOrigin = { kind: 'voice'; mic: string }
 
 /** Opening of the text the model sees when a voice utterance arrives mid-turn. */
@@ -34,9 +38,32 @@ export function unwrapVoiceText(text: string): string {
   return cut >= 0 ? body.slice(0, cut) : body
 }
 
-/** Visible transcript label: «🎙 yo(omi): hola». */
-export function voiceDisplayText(text: string, origin: VoiceOrigin): string {
-  return `🎙 yo(${origin.mic}): ${unwrapVoiceText(text)}`
+let ownerNameCache: string | undefined
+
+/**
+ * Visible name of the person who speaks (the owner of the `yo`, `yo_omi`… voice prints): env FN_VOICE_OWNER_NAME,
+ * else `display_name` of ~/.config/fn_registry/voice_owner.json (load_voice_owner_py_infra), else «yo».
+ * Presentation only: the owner filter of the listening mode still works on the voice-print names.
+ */
+export function voiceOwnerName(): string {
+  if (ownerNameCache !== undefined) return ownerNameCache
+  let name = (process.env.FN_VOICE_OWNER_NAME ?? '').trim()
+  if (!name) {
+    try {
+      const path = process.env.FN_VOICE_OWNER_FILE || join(homedir(), '.config', 'fn_registry', 'voice_owner.json')
+      const cfg = JSON.parse(readFileSync(path, 'utf8')) as { display_name?: unknown }
+      if (typeof cfg.display_name === 'string') name = cfg.display_name.trim()
+    } catch {
+      // no config: fall back to «yo»
+    }
+  }
+  ownerNameCache = /^[\p{L}\p{N} ._-]{1,32}$/u.test(name) ? name : 'yo'
+  return ownerNameCache
+}
+
+/** Visible transcript label: «🎙 Enmanuel(omi): hola». */
+export function voiceDisplayText(text: string, origin: VoiceOrigin, owner: string = voiceOwnerName()): string {
+  return `🎙 ${owner}(${origin.mic}): ${unwrapVoiceText(text)}`
 }
 
 export function isVoiceOrigin(origin: unknown): origin is VoiceOrigin {
