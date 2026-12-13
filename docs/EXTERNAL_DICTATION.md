@@ -1,6 +1,6 @@
 # Dictado externo por el socket de la sesión
 
-Otro proceso de la misma máquina (el asistente de voz «chati», o cualquier cliente) puede escribir en el prompt de una sesión de EmberHarness: texto provisional en gris tenue y texto definitivo en estilo normal. No depende de `/voice` ni de la API de Anthropic y **nunca envía el prompt** (no hay Enter): lo dictado queda como texto editable.
+Otro proceso de la misma máquina (el asistente de voz «chati», o cualquier cliente) puede escribir en el prompt de una sesión de EmberHarness: texto provisional en gris tenue y texto definitivo en estilo normal. No depende de `/voice` ni de la API de Anthropic y **solo envía el prompt si el `end` lo pide con `"submit": true`** (ver abajo); sin eso no hay Enter y lo dictado queda como texto editable.
 
 Desde el backend de voz `chati` (por defecto), mantener Espacio en fnharness pide a Chati que grabe (`/v1/dictado/start` con el pid de la sesión) y Chati entrega el texto por este socket (`begin`, `update`, `end`); ver `docs/VOICE.md`. El dictado nativo con voz_lab (`docs/VOICE.md`) pinta con el mismo mecanismo (`joinDictationText` y el tramo tenue `voiceInterimRange` de `PromptInput`).
 
@@ -21,6 +21,7 @@ Todas llevan `"type":"dictation"`. `id` identifica el dictado (lo elige quien di
 {"type":"dictation","op":"update","id":"d1","committed":"Hola, qué","interim":"tal estás"}
 {"type":"dictation","op":"update","id":"d1","committed":"Hola, qué tal","interim":"estás hoy"}
 {"type":"dictation","op":"end","id":"d1","final":"Hola, ¿qué tal estás hoy?"}
+{"type":"dictation","op":"end","id":"d1","final":"Hola, ¿qué tal estás hoy?","submit":true}
 {"type":"dictation","op":"cancel","id":"d1"}
 {"type":"dictation","op":"status"}
 ```
@@ -30,6 +31,7 @@ Todas llevan `"type":"dictation"`. `id` identifica el dictado (lo elige quien di
 | `begin` | Fija el punto de inserción en la posición actual del cursor (texto antes = prefijo, después = sufijo). No modifica el prompt. Un `begin` con un dictado ya activo cierra el anterior dejando su texto como esté. |
 | `update` | **Reemplaza el bloque entero** de dictado por `committed` (normal) + `interim` (tenue), en el punto de `begin`. Un campo ausente cuenta como vacío. Como cada update reconstruye `prefijo + bloque + sufijo`, las correcciones sobre palabras ya mostradas se ven solas y no se toca nada del resto del prompt. El cursor queda detrás del texto dictado. |
 | `end` | Sustituye el bloque por `final` en estilo normal y termina el dictado. Sin `final`, lo que se veía (committed + interim) pasa a ser texto normal. `final: ""` quita el bloque. |
+| `end` con `"submit": true` | Además del `end` normal, **envía el prompt solo**, como pulsar Enter (el mismo camino: cola si el modelo está ocupado, historial, comandos). Se envía todo el prompt, lo dictado más lo que la persona haya tecleado a mano durante el dictado. Nunca envía si el prompt queda vacío; la respuesta lleva `"submitted":true` cuando lo envió. Sin `submit` o con `submit:false` solo escribe. `FNHARNESS_DICTATION_AUTOSEND=0` hace que fnharness ignore el `submit`. Vale en todos los modos de escucha. |
 | `cancel` | Quita el bloque y deja el prompt como estaba al `begin`. |
 | `status` | Consulta de sesión (ver abajo). No requiere `id`. |
 

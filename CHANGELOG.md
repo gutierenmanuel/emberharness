@@ -4,6 +4,7 @@
 
 ### Novedades
 
+- dictado externo: el `end` admite `"submit": true` y entonces la sesión envía el prompt sola, como pulsar Enter (lo dictado más lo que la persona haya tecleado; nunca con el prompt vacío; en todos los modos de escucha). Sin `submit` solo escribe, como hasta ahora. `FNHARNESS_DICTATION_AUTOSEND=0` ignora el `submit`
 - escucha nativa con texto en vivo DENTRO del prompt: el hijo `stream_voice_dictation` emite `partial` (`text`, `stable_len`, `mic`, `turn`) y `partial_end` con los parciales de transcriptor_vivo (:8799, subsegundo) y fnharness los escribe en el input mientras la persona habla, las palabras confirmadas en color normal y la cola provisional en gris, con el mismo controlador del dictado externo (`voiceInputBridge.ts` sobre `externalDictation`); al cerrar la frase se envía la `utterance` de chati como antes y el texto en vivo se quita del prompt. Si el prompt no estaba vacío al empezar a hablar (o hay un dictado F9), la voz va a la línea de encima y no toca lo escrito; si la persona teclea encima del texto de voz, se queda en el prompt como suyo y la frase no se envía sola (`🎙 escribiste encima…`). Los trozos de chati (`fragment`) solo se usan si no llegan parciales
 - la respuesta hablada en modo escucha tiene un modo nuevo `hablar: "voz"` (por defecto): contesta en voz alta toda respuesta a un mensaje de voz, no solo a las preguntas; `preguntas` dejaba mudas casi todas las órdenes por voz
 

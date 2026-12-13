@@ -31,6 +31,8 @@ export type DictationRequest = {
   interim?: string
   /** Solo en `end`; si falta, el bloque se queda como se veía. */
   final?: string
+  /** Solo en `end`: enviar el prompt como si la persona pulsara Enter (si queda con texto). */
+  submit?: boolean
 }
 
 export type InterimRange = { start: number; end: number }
@@ -51,6 +53,8 @@ export type DictationIO = {
   setInputWithCursor: (value: string, cursor: number) => void
   /** No hay una consulta del modelo en curso. */
   isIdle: () => boolean
+  /** Envía `text` como si la persona lo hubiera escrito y pulsado Enter (el prompt se vacía). Opcional. */
+  submit?: (text: string) => void | Promise<void>
 }
 
 const MAX_TEXT_CHARS = 100_000
@@ -73,6 +77,10 @@ export function parseDictationRequest(d: Record<string, unknown>): DictationRequ
     if (typeof v !== 'string') return `${key} must be a string`
     if (v.length > MAX_TEXT_CHARS) return `${key} too large`
     req[key] = v
+  }
+  if (d.submit !== undefined && d.submit !== null) {
+    if (typeof d.submit !== 'boolean') return 'submit must be a boolean'
+    req.submit = d.submit
   }
   return req
 }
@@ -272,10 +280,21 @@ export class DictationController {
     const bad = this.checkActive(id)
     if (bad) return bad
     const a = this.active as ActiveDictation
+    const io = this.io as DictationIO
     const committed = req.final !== undefined ? req.final : a.committed
     const interim = req.final !== undefined ? '' : a.interim
     this.write(a, committed, interim)
+    const value = a.lastSet
     this.finish()
+    // `submit`: la persona acaba de dictar y quiere que se envíe sola, como con Enter. Nunca con el prompt vacío.
+    // FNHARNESS_DICTATION_AUTOSEND=0 lo ignora desde este lado.
+    if (req.submit === true && process.env.FNHARNESS_DICTATION_AUTOSEND !== '0' && value.trim() !== '' && io.submit) {
+      const send = io.submit
+      void Promise.resolve()
+        .then(() => send(value))
+        .catch(() => {})
+      return { ok: true, submitted: true }
+    }
     return { ok: true }
   }
 

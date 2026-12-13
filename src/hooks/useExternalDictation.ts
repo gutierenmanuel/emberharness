@@ -4,6 +4,8 @@ import { externalDictation, type InterimRange } from '../utils/externalDictation
 
 type InsertTextHandle = {
   setInputWithCursor: (value: string, cursor: number) => void
+  /** Envía `text` por el camino de Enter del prompt (cola, historial, comandos). */
+  submit: (text: string) => void
   cursorOffset: number
 }
 
@@ -48,6 +50,9 @@ export function useExternalDictation({
         }
       },
       isIdle: () => isIdleRef.current(),
+      submit: text => {
+        insertTextRef.current?.submit(text)
+      },
     })
     return () => externalDictation.registerHost(null)
   }, [setInputValueRaw, inputValueRef, insertTextRef])
