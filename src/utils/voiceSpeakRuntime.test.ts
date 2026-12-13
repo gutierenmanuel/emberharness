@@ -12,6 +12,7 @@ import {
   humanUserTurn,
   newSpokenStream,
   pickSpokenText,
+  readMaxSpokenChars,
   readSpeakMode,
   speakerFlags,
   takeSpokenChunks,
@@ -41,6 +42,7 @@ function fakes(enabled = true, mode: SpeakMode = 'siempre') {
     noteSpoken: t => (noted.push(t), true),
     enabled: () => enabled,
     mode: () => mode,
+    maxChars: () => MAX_SPOKEN_CHARS,
     log: () => {},
   })
   return { said, opts, noted, speaker, cancels: () => cancels }
@@ -69,11 +71,22 @@ describe('pickSpokenText', () => {
     expect(t).not.toContain('https')
     expect(t).toContain('Edite')
   })
-  test('recorta >240 en limite de frase', () => {
+  test('recorta al tope por defecto en limite de frase', () => {
     const long = Array.from({ length: 20 }, (_, i) => `Esta es la frase numero ${i}.`).join(' ')
     const t = pickSpokenText(long)!
     expect(t.length).toBeLessThanOrEqual(MAX_SPOKEN_CHARS)
     expect(t.endsWith('.')).toBe(true)
+  })
+  test('un resumen de 4-5 frases (~400 car.) se habla entero', () => {
+    const resumen =
+      'Tres opciones. Una, dejarlo como esta: cuesta cero y no arregla nada. Dos, subir el tope a setecientos caracteres: son unos cuarenta y cinco segundos de voz y es lo que recomiendo. Tres, hablar todo el texto: se hace pesado y la cola lo corta a los cuarenta y cinco segundos.'
+    expect(resumen.length).toBeGreaterThan(240)
+    expect(pickSpokenText(resumen + '\n\nDetalle escrito.')).toBe(resumen)
+  })
+  test('el tope es parametrizable', () => {
+    const long = Array.from({ length: 20 }, (_, i) => `Esta es la frase numero ${i}.`).join(' ')
+    expect(pickSpokenText(long, 100)!.length).toBeLessThanOrEqual(100)
+    expect(pickSpokenText(long, 2000)).toBe(long)
   })
   test('una frase gigante se corta por palabra', () => {
     const t = pickSpokenText('palabra '.repeat(100))!
@@ -638,5 +651,37 @@ describe('createProcessQueue: motivo y trazas', () => {
     expect(say.fields).toMatchObject({ code: 0, chars: 4, fin: true })
     expect(typeof say.fields!.ms).toBe('number')
     expect(traced.find(t => t.ev === 'cancel_sent')?.fields).toMatchObject({ motivo: 'barge_in', code: 0 })
+  })
+})
+
+describe('readMaxSpokenChars', () => {
+  const file = (body: string) => {
+    const p = join(mkdtempSync(join(tmpdir(), 'voces-')), 'voces.json')
+    writeFileSync(p, body)
+    return p
+  }
+  test('lee max_hablado_chars de voces.json', () => {
+    expect(readMaxSpokenChars(file('{"max_hablado_chars": 500}'))).toBe(500)
+  })
+  test('sin fichero, JSON roto o valor invalido da el defecto', () => {
+    expect(readMaxSpokenChars('/no/existe/voces.json')).toBe(MAX_SPOKEN_CHARS)
+    expect(readMaxSpokenChars(file('{no json'))).toBe(MAX_SPOKEN_CHARS)
+    expect(readMaxSpokenChars(file('{"max_hablado_chars": "700"}'))).toBe(MAX_SPOKEN_CHARS)
+    expect(readMaxSpokenChars(file('{"max_hablado_chars": 5}'))).toBe(MAX_SPOKEN_CHARS)
+  })
+  test('el speaker respeta maxChars', async () => {
+    const said: string[] = []
+    const sp = createVoiceSpeaker({
+      queue: { say: t => void said.push(t), cancel: () => {} },
+      noteSpoken: () => true,
+      enabled: () => true,
+      mode: () => 'siempre',
+      maxChars: () => 60,
+      log: () => {},
+    })
+    sp.onEntry(entry(Array.from({ length: 20 }, (_, i) => `Frase numero ${i}.`).join(' ')))
+    await flush()
+    expect(said.length).toBe(1)
+    expect(said[0]!.length).toBeLessThanOrEqual(60)
   })
 })
