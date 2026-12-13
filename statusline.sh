@@ -63,6 +63,9 @@ SPD_TTFT=""; SPD_GEN=""; SPD_PROMPT=""; SPD_DRAFT_N=""; SPD_DRAFT_OK=""; COST_KI
 PERFIL_NAME=""; PERFIL_MOD=false
 VOICE_ON=false; VOICE_TGT=""; VOICE_LBL=""
 eval "$(echo "$INPUT" | jq -r '.fnharness // empty | @sh "ACC_ID=\(.account.id // "") ACC_LABEL=\(.account.label // "") ACC_PROVIDER=\(.account.provider // "") ACC_URL=\(.account.base_url // "") ACC_LOCAL=\(.account.local // false) ACC_MODEL=\(.account.model // "") ACC_SRV_MODEL=\(.account.server_model // "") ACC_EMAIL=\(.account.email // "") ACC_ORG=\(.account.org // "") WIN_SRC=\(.context.source // "") COMPACT_AT=\(.context.autocompact_at // "") MAX_OUT=\(.context.max_output_tokens // "") SRV_ONLINE=\(if .server then .server.online else "" end) SRV_NCTX=\(.server.n_ctx // "") SPD_TTFT=\(.speed.ttft_s // "") SPD_GEN=\(.speed.generation_tokens_per_second // "") SPD_PROMPT=\(.speed.prompt_tokens_per_second // "") SPD_DRAFT_N=\(.speed.draft_tokens // "") SPD_DRAFT_OK=\(.speed.draft_accepted_tokens // "") COST_KIND=\(.cost.kind // "") PERFIL_NAME=\(.profile.name // "") PERFIL_MOD=\(.profile.modified // false) VOICE_ON=\(.voice.listening // false) VOICE_TGT=\(.voice.focus.target // "") VOICE_LBL=\(.voice.focus.label // "")"' 2>/dev/null)"
+# Modo de escucha (on|ptt), voz hablando, modo de permisos y ancho de la terminal.
+VOICE_MODE=""; VOICE_SPEAK=false; PERM_MODE=""; TERM_COLS=""
+eval "$(echo "$INPUT" | jq -r '@sh "VOICE_MODE=\(.fnharness.voice.mode // "") VOICE_SPEAK=\(.fnharness.voice.speaking // false) PERM_MODE=\(.permission_mode // "") TERM_COLS=\(.terminal.columns // "")"' 2>/dev/null)"
 NOT_CLAUDE=0
 # NOT_CLAUDE se decide por el tipo de backend, no por el id: una cuenta Anthropic (la nativa
 # `claude` o cualquier otra con kind=anthropic, p. ej. claude-aurgi) llega sin provider ni
@@ -417,252 +420,132 @@ fmt_k() {
     fi
 }
 
-# Hora actual
-CURRENT_TIME=$(date +"%H:%M")
+# ===== RENDER =====
+# Diseño (12/2026): tres líneas con jerarquía fija sobre fondo VS Code Dark (#1e1e1e).
+#   1. identidad: alias de la sesión, cuenta y modelo, permisos, escucha, hora.
+#   2. medidores: barras de contexto y de límites 5h/7d, y el coste.
+#   3. detalle: git, ediciones, tokens, duración, directorio, correo, ventana, comando para retomar.
+# Cada trozo lleva una prioridad; si la línea no cabe en el ancho de la terminal se quitan
+# los de menor prioridad enteros, nunca se corta un dato a la mitad.
+# Colores truecolor con contraste >= 4.5 sobre #1e1e1e; sin emojis, solo símbolos Unicode.
 
-# ===== CONSTRUIR STATUS LINE (2 LÍNEAS) =====
+# Contar caracteres (no bytes) requiere un locale UTF-8.
+case "${LC_ALL:-${LANG:-}}" in *[Uu][Tt][Ff]*) ;; *) export LC_ALL=C.UTF-8 ;; esac
 
-# ===== LÍNEA 1: Información Principal =====
-LINE1=""
+E=$'\e'
+R="${E}[0m"
+B="${E}[1m"
+fg() { printf '%s[38;2;%d;%d;%dm' "$E" "$((16#${1:1:2}))" "$((16#${1:3:2}))" "$((16#${1:5:2}))"; }
+bg() { printf '%s[48;2;%d;%d;%dm' "$E" "$((16#${1:1:2}))" "$((16#${1:3:2}))" "$((16#${1:5:2}))"; }
+C_TXT=$(fg '#D4D4D4')     # texto normal
+C_MUT=$(fg '#A0A0A0')     # etiquetas y datos secundarios (contraste 6.6)
+C_SEP=$(fg '#6A6A6A')     # separadores
+C_OK=$(fg '#4ADE80')      # verde  < 50 %
+C_WARN=$(fg '#FBBF24')    # ámbar  < 80 %
+C_BAD=$(fg '#F87171')     # rojo  >= 80 %
+C_EMPTY=$(fg '#4A4A4A')   # celdas vacías de la barra
+C_COST=$(fg '#C4B5FD')    # coste: violeta, no choca con los umbrales
+C_MODEL=$(fg '#4FC1FF')   # modelo
+C_ACC=$(fg '#FFFFFF')     # cuenta
+C_GIT=$(fg '#D7A9FF')     # rama
+C_DIR=$(fg '#75BEFF')     # directorio
+C_INFO=$(fg '#9CDCFE')    # correo, velocidad
 
-# 1. Modelo
-LINE1="${LINE1}${BOLD}${CYAN}${MODEL}${RESET}"
-if [ -n "$ACC_ID" ]; then
-    LINE1="${LINE1} ${DIM}[${ACC_ID}]${RESET}"
-elif [ -n "${FNHARNESS_ACCOUNT_LABEL:-}" ]; then
-    LINE1="${LINE1} ${DIM}[${FNHARNESS_ACCOUNT_LABEL}]${RESET}"
+level_color() { if [ "$1" -ge 80 ]; then printf '%s' "$C_BAD"; elif [ "$1" -ge 50 ]; then printf '%s' "$C_WARN"; else printf '%s' "$C_OK"; fi; }
+
+# Ancho útil: el que manda el arnés, o $COLUMNS, o el de la tty; menos el padding de la barra.
+WIDTH="${TERM_COLS:-${COLUMNS:-}}"
+if ! [ "$WIDTH" -gt 0 ] 2>/dev/null; then
+    WIDTH=$( (stty size </dev/tty) 2>/dev/null | awk '{print $2}')
 fi
-# Perfil de contexto activo (/perfil); el asterisco marca que se tocó el scope a mano.
-if [ -n "$PERFIL_NAME" ]; then
-    PERFIL_MARK=""; [ "$PERFIL_MOD" = "true" ] && PERFIL_MARK="*"
-    LINE1="${LINE1} ${DIM}{${PERFIL_NAME}${PERFIL_MARK}}${RESET}"
-fi
+[ "$WIDTH" -gt 0 ] 2>/dev/null || WIDTH=120
+WIDTH=$((WIDTH - 2))
+BAR_W=10; [ "$WIDTH" -lt 100 ] && BAR_W=6
 
-# 2. Contexto con barra y usado/total
-CONTEXT_USED_FMT=$(format_tokens $CONTEXT_USED)
-if [ "$CONTEXT_TOTAL" -gt 0 ]; then CONTEXT_TOTAL_FMT=$(fmt_k $CONTEXT_TOTAL); else CONTEXT_TOTAL_FMT="?"; fi
-COMPACT_STR=""
-[ -n "$COMPACT_AT" ] && COMPACT_STR=" ${DIM}⟳$(fmt_k "$COMPACT_AT")${RESET}"
-LINE1="${LINE1} ${GRAY}│${RESET} ${BOLD}CTX:${RESET} $(progress_bar $CONTEXT_PCT) ${YELLOW}${CONTEXT_PCT}%${RESET} ${DIM}(${CONTEXT_USED_FMT}/${CONTEXT_TOTAL_FMT})${RESET}${COMPACT_STR}"
-
-# 3. Tokens entrada/salida (formateados)
-INPUT_FMT=$(format_tokens $INPUT_TOKENS)
-OUTPUT_FMT=$(format_tokens $OUTPUT_TOKENS)
-LINE1="${LINE1} ${GRAY}│${RESET} ${CYAN}IN:${RESET}${INPUT_FMT} ${MAGENTA}OUT:${RESET}${OUTPUT_FMT}"
-if [ "$CACHE_READ" -gt 0 ]; then
-    CACHE_FMT=$(format_tokens $CACHE_READ)
-    LINE1="${LINE1} ${DIM}(cache:${CACHE_FMT})${RESET}"
-fi
-
-# 4. Git (si existe)
-if [ -n "$GIT_BRANCH" ]; then
-    LINE1="${LINE1} ${GRAY}│${RESET} ${BOLD}${MAGENTA}⎇ ${GIT_BRANCH}${RESET}"
-    if [ -n "$GIT_STATUS" ]; then
-        LINE1="${LINE1} ${DIM}[${GIT_STATUS}]${RESET}"
-    fi
-fi
-
-# 5. Hora actual
-# Modo escucha (/escucha): micrófono activo y, si la voz está enfocada a otro destino
-# («enfoca a oso naranja»), adónde va. Nunca el texto oído.
-if [ "$VOICE_ON" = "true" ]; then
-    if [ -n "$VOICE_TGT" ] && [ "$VOICE_TGT" != "self" ]; then
-        LINE1="${LINE1} ${GRAY}│${RESET} ${BOLD}${YELLOW}🎙 → ${VOICE_LBL:-$VOICE_TGT}${RESET}"
-    else
-        LINE1="${LINE1} ${GRAY}│${RESET} ${GREEN}🎙${RESET}"
-    fi
-fi
-LINE1="${LINE1} ${GRAY}│${RESET} ${WHITE}${CURRENT_TIME}${RESET}"
-
-# ===== LÍNEA 2: Detalles =====
-LINE2=""
-
-# 1. Costos. Con GLM, .cost.total_cost_usd se calcula con precios Anthropic y
-# es un número falso: se muestra el consumo estimado en créditos del Coding
-# Plan de z.ai (acumulado por respuesta en el sidecar de sesión). "~" marca
-# que es una estimación.
-if [ "$IS_GLM" = "1" ]; then
-    EST_CR_FMT=$(printf '%.1f' "${EST_CR:-0}" 2>/dev/null || echo 0)
-    LINE2="${LINE2}${BOLD}${GREEN}~ⓒ${EST_CR_FMT}${RESET}"
-elif [ "$COST_KIND" = "free" ]; then
-    LINE2="${LINE2}${DIM}local · sin coste${RESET}"
-elif [ "$COST_KIND" = "unpriced" ]; then
-    LINE2="${LINE2}${DIM}sin tarifa${RESET}"
-elif (( $(echo "$TOTAL_COST > 0" | bc -l) )); then
-    LINE2="${LINE2}${BOLD}${GREEN}\$${TOTAL_COST}${RESET}"
-else
-    LINE2="${LINE2}${DIM}\$0.000${RESET}"
-fi
-
-# 2. Ediciones
-LINE2="${LINE2} ${GRAY}│${RESET} ${GREEN}+${LINES_ADDED}${RESET}${GRAY}/${RED}-${LINES_REMOVED}${RESET}"
-
-# 3. Tokens totales (formateados). En GLM sin rate_limits se pintan en el
-# bloque Usage de abajo en vez de aquí, para no duplicar el dato.
-TOTAL_IN_FMT=$(format_tokens $TOTAL_INPUT)
-TOTAL_OUT_FMT=$(format_tokens $TOTAL_OUTPUT)
-GLM_NO_LIMITS=0
-[ "$IS_GLM" = "1" ] && [ "$RATE_5H" -eq 0 ] && [ "$RATE_7D" -eq 0 ] && GLM_NO_LIMITS=1
-if [ "$GLM_NO_LIMITS" = "0" ]; then
-    LINE2="${LINE2} ${GRAY}│${RESET} ${DIM}Total:${RESET} ${CYAN}↓${TOTAL_IN_FMT}${RESET}${GRAY}/${MAGENTA}↑${TOTAL_OUT_FMT}${RESET}"
-fi
-
-# 4. Rate Limits (o uso real con GLM sin cuota). z.ai no expone cuota: ni
-# headers rate-limit en la API ni rate_limits en el stdin (curl verificado
-# 2026-10-05). Si un día rate_limits llega no-cero en una sesión GLM, son
-# datos reales y se pintan como siempre.
-if [ "$GLM_NO_LIMITS" = "1" ]; then
-    LINE2="${LINE2} ${GRAY}│${RESET} ${BOLD}Usage:${RESET} ${CYAN}↓${TOTAL_IN_FMT}${RESET}${GRAY}/${MAGENTA}↑${TOTAL_OUT_FMT}${RESET}"
-    PC_HIT=$(echo "$INPUT" | jq -r '.prompt_cache.hit_ratio // empty')
-    if [ -n "$PC_HIT" ]; then
-        PC_HIT_PCT=$(printf '%.0f' "$(echo "$PC_HIT * 100" | bc -l)")
-        LINE2="${LINE2} ${DIM}(cache:${PC_HIT_PCT}%)${RESET}"
-    fi
-elif [ "$NOT_CLAUDE" = "1" ]; then
-    : # 5h/7d son límites de la cuenta de Claude: no aplican a otros backends
-else
-LINE2="${LINE2} ${GRAY}│${RESET} ${BOLD}Limits:${RESET}"
-
-# Color por burndown vs tasa esperada
-# Tasa: % consumible permitido por unidad de tiempo (5h: 20%/h, 7d: 14%/dia)
-# expected = tasa * unidades_restantes_hasta_reset
-# available = 100 - used%
-# verde: available >= expected (consumo bajo control)
-# amarillo: available >= expected/2 (consumo agresivo)
-# rojo: available < expected/2 (riesgo de agotar antes del reset)
-NOW_EPOCH=$(date +%s)
-burndown_color() {
-    local used_pct=$1
-    local secs_left=$2
-    local rate=$3
-    local secs_per_unit=$4
-    local available=$((100 - used_pct))
-    if [ "$secs_left" -le 0 ]; then
-        printf "%s" "$GREEN"; return
-    fi
-    local expected
-    expected=$(echo "scale=2; $rate * $secs_left / $secs_per_unit" | bc)
-    if (( $(echo "$available >= $expected" | bc -l) )); then
-        printf "%s" "$GREEN"
-    elif (( $(echo "$available >= $expected / 2" | bc -l) )); then
-        printf "%s" "$YELLOW"
-    else
-        printf "%s" "$RED"
-    fi
+bar() {
+    local pct=$1 w=$BAR_W filled empty s="" i
+    [ "$pct" -gt 100 ] && pct=100
+    [ "$pct" -lt 0 ] && pct=0
+    filled=$(( (pct * w + 50) / 100 ))
+    [ "$pct" -gt 0 ] && [ "$filled" -eq 0 ] && filled=1
+    empty=$(( w - filled ))
+    s="$(level_color "$pct")"
+    for ((i=0; i<filled; i++)); do s+="█"; done
+    s+="$C_EMPTY"
+    for ((i=0; i<empty; i++)); do s+="░"; done
+    printf '%s%s' "$s" "$R"
 }
 
-# 5h limit (tasa 20%/h)
-SECS_5H=0
-[ "$RESET_5H_EPOCH" -gt "$NOW_EPOCH" ] && SECS_5H=$((RESET_5H_EPOCH - NOW_EPOCH))
-C5=$(burndown_color $RATE_5H $SECS_5H 20 3600)
-RESET_5H_STR=""
-[ -n "$RESET_5H" ] && RESET_5H_STR=" ${C5}→${RESET_5H}${RESET}"
-LINE2="${LINE2} ${C5}5h:${RATE_5H}%${RESET}${RESET_5H_STR} ${GRAY}│${RESET}"
+shopt -s extglob
+vislen() { local s="${1//${E}\[*([0-9;])m/}"; printf '%d' "${#s}"; }
 
-# 7d limit (tasa 14%/dia)
-SECS_7D=0
-[ "$RESET_7D_EPOCH" -gt "$NOW_EPOCH" ] && SECS_7D=$((RESET_7D_EPOCH - NOW_EPOCH))
-C7=$(burndown_color $RATE_7D $SECS_7D 14 86400)
-RESET_7D_STR=""
-[ -n "$RESET_7D" ] && RESET_7D_STR=" ${C7}→${RESET_7D}${RESET}"
-LINE2="${LINE2} ${C7}7d:${RATE_7D}%${RESET}${RESET_7D_STR}"
-fi
+# Una línea = pares prioridad<TAB>texto en orden de pintado. Se descartan los de menor
+# prioridad hasta que cabe; el separador ocupa 3 columnas.
+SEP=" ${C_SEP}│${R} "
+fit_line() {
+    local -a pri=() txt=() keep=()
+    local line p t n i total min_i min_p
+    while IFS= read -r line; do
+        [ -z "$line" ] && continue
+        pri+=("${line%%$'\t'*}"); txt+=("${line#*$'\t'}"); keep+=(1)
+    done
+    n=${#txt[@]}
+    while :; do
+        total=0; i=0
+        for ((i=0; i<n; i++)); do
+            [ "${keep[$i]}" = 1 ] || continue
+            [ "$total" -gt 0 ] && total=$((total + 3))
+            total=$((total + $(vislen "${txt[$i]}")))
+        done
+        [ "$total" -le "$WIDTH" ] && break
+        min_i=-1; min_p=999
+        for ((i=n-1; i>=0; i--)); do
+            [ "${keep[$i]}" = 1 ] || continue
+            if [ "${pri[$i]}" -lt "$min_p" ]; then min_p=${pri[$i]}; min_i=$i; fi
+        done
+        # Lo último que queda nunca se quita: Ink trunca con … si aun así no cabe.
+        [ "$min_i" -lt 0 ] && break
+        local left=0; for ((i=0; i<n; i++)); do [ "${keep[$i]}" = 1 ] && left=$((left+1)); done
+        [ "$left" -le 1 ] && break
+        keep[$min_i]=0
+    done
+    local out="" first=1
+    for ((i=0; i<n; i++)); do
+        [ "${keep[$i]}" = 1 ] || continue
+        [ "$first" = 1 ] || out+="$SEP"
+        out+="${txt[$i]}"; first=0
+    done
+    printf '%s%s\n' "$out" "$R"
+}
+seg() { printf '%s\t%s\n' "$1" "$2"; }
 
-# 5. Duración sesión
-if [ "$SESSION_DURATION" -gt 0 ]; then
-    DURATION_STR=$(format_duration $SESSION_DURATION)
-    LINE2="${LINE2} ${GRAY}│${RESET} ${DIM}⏱ ${DURATION_STR}${RESET}"
-fi
+CURRENT_TIME=$(date +"%H:%M")
+CONTEXT_USED_FMT=$(format_tokens $CONTEXT_USED)
+if [ "$CONTEXT_TOTAL" -gt 0 ]; then CONTEXT_TOTAL_FMT=$(fmt_k $CONTEXT_TOTAL); else CONTEXT_TOTAL_FMT="?"; fi
 
-# 6. Directorio actual
-LINE2="${LINE2} ${GRAY}│${RESET} ${BLUE}${CURRENT_DIR}${RESET}"
-
-# ===== LÍNEA 0: Objetivo (izq) + Fase (der) =====
-# Solo si la sesión tiene archivo de objetivo con goal no vacío.
-GOAL_FILE="${FNH_DIR}/goals/${SESSION_ID}.json"
-if [ -n "$SESSION_ID" ] && [ -f "$GOAL_FILE" ]; then
-    GOAL=$(jq -r '.goal // ""' "$GOAL_FILE" 2>/dev/null)
-    PHASE=$(jq -r '.phase // ""' "$GOAL_FILE" 2>/dev/null)
-    EMOJIS=$(jq -r '.emojis // ""' "$GOAL_FILE" 2>/dev/null)
-    PROVISIONAL=$(jq -r '.provisional // false' "$GOAL_FILE" 2>/dev/null)
-    if [ -n "$GOAL" ]; then
-        GC=$(goal_color "$SESSION_ID")
-        # Prefijo del objetivo:
-        #   - provisional (= tu propio texto, mientras haiku genera el real) -> ⏳ atenuado.
-        #   - los 3 emojis generados (representan la tarea, igual que FleetView).
-        #   - fallback al marcador generico de objetivo.
-        if [ "$PROVISIONAL" = "true" ]; then
-            LEFT="${GC}⏳ ${DIM}${GOAL}${RESET}"
-        elif [ -n "$EMOJIS" ]; then
-            LEFT="${GC}${EMOJIS} ${GOAL}${RESET}"
-        else
-            LEFT="${GC}🎯 ${GOAL}${RESET}"
-        fi
-
-        LINE0="${LEFT}"
-
-        # Historial: emojis de los ultimos 7 estados PREVIOS (sin el actual, que
-        # se muestra completo a la derecha), atenuados y separados por │.
-        PREV=$(jq -r '(.history // []) | .[0:-1] | .[-7:] | .[]' "$GOAL_FILE" 2>/dev/null)
-        if [ -n "$PREV" ]; then
-            HJOIN=""
-            while IFS= read -r slug; do
-                [ -z "$slug" ] && continue
-                HS=$(phase_style "$slug")
-                HIC="${HS%%|*}"
-                HJOIN="${HJOIN}${HIC}"
-            done <<< "$PREV"
-            [ -n "$HJOIN" ] && LINE0="${LINE0} ${GRAY}│${RESET} ${DIM}${HJOIN}${RESET}"
-        fi
-
-        # Fase actual (completa, con color e icono).
-        if [ -n "$PHASE" ]; then
-            PS=$(phase_style "$PHASE")
-            PICON="${PS%%|*}"
-            REST="${PS#*|}"
-            PCOL="${REST%%|*}"
-            PLABEL="${REST#*|}"
-            LINE0="${LINE0} ${GRAY}│${RESET} \033[1;${PCOL}m${PICON} ${PLABEL}${RESET}"
-        fi
-        echo -e "$LINE0"
-    fi
-fi
-
-# Comando para retomar esta sesion desde otra terminal, siempre visible si hay SESSION_ID.
-# Detras va el alias hablable de la sesion (animal + color, p. ej. "🐶 perro rojo"): es el
-# nombre que Anna entiende por voz ("Anna, dile al Claude perro rojo que ..."). Lo asigna y
-# mantiene get_session_alias del registry (registro pid -> alias en $XDG_RUNTIME_DIR); si no
-# esta disponible o falla, la linea queda exactamente como antes. El alias se pinta en el
-# hex de su color (truecolor); sin color (alias antiguo o script viejo) sale en cian como antes.
-# Ademas, una sola vez por sesion y pestana, el mismo hex tinta el fondo de la pestana de Orca
-# (`orca-ide tab set-color`, en segundo plano y sin bloquear nunca la status line).
-# Si la sesion esta en modo cyber (marca de cyber_session_state o CLAUDE_CYBER=1), el
-# marcador [CYBER] rojo va a la derecha del alias: nombre intacto, modo visible.
+# ----- Alias hablable de la sesión, color y modo cyber -----
+SESSION_ALIAS=""; SESSION_COLOR=""; IS_CYBER=0
 if [ -n "$SESSION_ID" ]; then
-    RESUME_LINE="  ${DIM}🔗 emberh --resume ${SESSION_ID}${RESET}"
     FN_ROOT="${FN_REGISTRY_ROOT:-$HOME/fn_registry}"
     ALIAS_PY="$FN_ROOT/python/.venv/bin/python3"
     [ -x "$ALIAS_PY" ] || ALIAS_PY=python3
     ALIAS_SCRIPT="$FN_ROOT/python/functions/infra/get_session_alias.py"
-    SESSION_ALIAS=""
-    SESSION_COLOR=""
     if [ -f "$ALIAS_SCRIPT" ]; then
-        # --color anade "\t#RRGGBB"; si el script es anterior y no lo conoce, se reintenta sin el.
+        # --color añade "\t#RRGGBB"; si el script es anterior y no lo conoce, se reintenta sin él.
         SESSION_ALIAS=$(FNH_SESSION_ID="$SESSION_ID" timeout 2 "$ALIAS_PY" "$ALIAS_SCRIPT" --color --from-pid $$ 2>/dev/null)
         [ -z "$SESSION_ALIAS" ] && SESSION_ALIAS=$(FNH_SESSION_ID="$SESSION_ID" timeout 2 "$ALIAS_PY" "$ALIAS_SCRIPT" --from-pid $$ 2>/dev/null)
         case "$SESSION_ALIAS" in
             *$'\t'*) SESSION_COLOR="${SESSION_ALIAS#*$'\t'}"; SESSION_ALIAS="${SESSION_ALIAS%%$'\t'*}" ;;
         esac
         printf '%s' "$SESSION_COLOR" | grep -Eq '^#[0-9A-Fa-f]{6}$' || SESSION_COLOR=""
-    fi
-    if [ -n "$SESSION_ALIAS" ]; then
-        ALIAS_PAINT="${CYAN}"
-        if [ -n "$SESSION_COLOR" ]; then
-            ALIAS_PAINT="\033[38;2;$((16#${SESSION_COLOR:1:2}));$((16#${SESSION_COLOR:3:2}));$((16#${SESSION_COLOR:5:2}))m"
+        # Sin emojis en la barra: el alias llega como "<emoji> perro rojo"; se queda el nombre.
+        SESSION_ALIAS="${SESSION_ALIAS%$'\n'*}"
+        ALIAS_FIRST="${SESSION_ALIAS%% *}"
+        if [ "$ALIAS_FIRST" != "$SESSION_ALIAS" ] && ! [[ "$ALIAS_FIRST" =~ [[:alnum:]] ]]; then
+            SESSION_ALIAS="${SESSION_ALIAS#* }"
         fi
-        RESUME_LINE="${RESUME_LINE} ${GRAY}│${RESET} ${BOLD}${ALIAS_PAINT}${SESSION_ALIAS}${RESET}"
     fi
-    # Fondo de la pestana de Orca: una vez por sesion y pestana (marca en $XDG_RUNTIME_DIR, que se
+    # Fondo de la pestaña de Orca: una vez por sesión y pestaña (marca en $XDG_RUNTIME_DIR, que se
     # crea solo si orca-ide acepta el comando); un intento reciente (<30 s) no se repite.
     if [ -n "$SESSION_COLOR" ] && [ -n "${ORCA_TAB_ID:-}" ] && command -v orca-ide >/dev/null 2>&1; then
         TAB_RT="${XDG_RUNTIME_DIR:-/tmp}"
@@ -678,62 +561,173 @@ if [ -n "$SESSION_ID" ]; then
         fi
     fi
     CYBER_SCRIPT="$FN_ROOT/python/functions/infra/cyber_session_state.py"
-    IS_CYBER=0
     if [ "${CLAUDE_CYBER:-0}" = "1" ]; then
         IS_CYBER=1
     elif [ -f "$CYBER_SCRIPT" ]; then
         [ "$(timeout 2 "$ALIAS_PY" "$CYBER_SCRIPT" is-cyber "$SESSION_ID" 2>/dev/null)" = "1" ] && IS_CYBER=1
     fi
-    [ "$IS_CYBER" = "1" ] && RESUME_LINE="${RESUME_LINE} ${RED}${BOLD}[CYBER]${RESET}"
-    echo -e "$RESUME_LINE"
 fi
 
-# Imprimir resultado (2 líneas)
-# ===== LÍNEA 3: cuenta y backend =====
-LINE3=""
-if [ -n "$ACC_ID" ]; then
-    if [ "$NOT_CLAUDE" = "1" ]; then
-        LINE3="${BOLD}${MAGENTA}${ACC_ID}${RESET} ${DIM}${ACC_LABEL}${RESET}"
-        [ -n "$ACC_EMAIL" ] && LINE3="${LINE3} ${CYAN}${ACC_EMAIL}${RESET}"
-        [ -n "$ACC_URL" ] && LINE3="${LINE3} ${DIM}@ $(printf '%s' "$ACC_URL" | sed -E 's#^https?://##; s#/v1(beta)?$##')${RESET}"
-        if [ "$SRV_ONLINE" = "true" ]; then LINE3="${LINE3} ${GREEN}● en línea${RESET}"
-        elif [ "$SRV_ONLINE" = "false" ]; then LINE3="${LINE3} ${RED}○ sin respuesta${RESET}"; fi
-    else
-        LINE3="${BOLD}${MAGENTA}${ACC_ID}${RESET} ${DIM}Anthropic${RESET}"
-        [ -n "$ACC_EMAIL" ] && LINE3="${LINE3} ${CYAN}${ACC_EMAIL}${RESET}"
+# ===== LÍNEA 0: Objetivo (izq) + Fase (der), solo si la sesión tiene objetivo =====
+GOAL_FILE="${FNH_DIR}/goals/${SESSION_ID}.json"
+if [ -n "$SESSION_ID" ] && [ -f "$GOAL_FILE" ]; then
+    GOAL=$(jq -r '.goal // ""' "$GOAL_FILE" 2>/dev/null)
+    PHASE=$(jq -r '.phase // ""' "$GOAL_FILE" 2>/dev/null)
+    EMOJIS=$(jq -r '.emojis // ""' "$GOAL_FILE" 2>/dev/null)
+    PROVISIONAL=$(jq -r '.provisional // false' "$GOAL_FILE" 2>/dev/null)
+    if [ -n "$GOAL" ]; then
+        GC=$(goal_color "$SESSION_ID")
+        if [ "$PROVISIONAL" = "true" ]; then
+            LEFT="${GC}⏳ ${DIM}${GOAL}${RESET}"
+        elif [ -n "$EMOJIS" ]; then
+            LEFT="${GC}${EMOJIS} ${GOAL}${RESET}"
+        else
+            LEFT="${GC}🎯 ${GOAL}${RESET}"
+        fi
+        LINE0="${LEFT}"
+        PREV=$(jq -r '(.history // []) | .[0:-1] | .[-7:] | .[]' "$GOAL_FILE" 2>/dev/null)
+        if [ -n "$PREV" ]; then
+            HJOIN=""
+            while IFS= read -r slug; do
+                [ -z "$slug" ] && continue
+                HS=$(phase_style "$slug")
+                HJOIN="${HJOIN}${HS%%|*}"
+            done <<< "$PREV"
+            [ -n "$HJOIN" ] && LINE0="${LINE0} ${GRAY}│${RESET} ${DIM}${HJOIN}${RESET}"
+        fi
+        if [ -n "$PHASE" ]; then
+            PS=$(phase_style "$PHASE")
+            PICON="${PS%%|*}"; REST="${PS#*|}"; PCOL="${REST%%|*}"; PLABEL="${REST#*|}"
+            LINE0="${LINE0} ${GRAY}│${RESET} \033[1;${PCOL}m${PICON} ${PLABEL}${RESET}"
+        fi
+        echo -e "$LINE0"
     fi
-    case "$WIN_SRC" in
-        server) SRC_STR="servidor" ;; preset) SRC_STR="preset" ;; catalog) SRC_STR="catálogo" ;;
-        claude) SRC_STR="" ;; *) SRC_STR="sin dato" ;;
+fi
+
+# ===== LÍNEA 1: identidad =====
+{
+    if [ -n "$SESSION_ALIAS" ]; then
+        AC="${SESSION_COLOR:-#4FC1FF}"
+        seg 9 "$(bg "$AC")$(fg '#1E1E1E')${B} ${SESSION_ALIAS} ${R}"
+    fi
+    ACC_SHOWN="${ACC_ID:-${FNHARNESS_ACCOUNT_LABEL:-}}"
+    if [ -n "$ACC_SHOWN" ]; then
+        seg 10 "${B}${C_ACC}${ACC_SHOWN}${R} ${C_SEP}›${R} ${B}${C_MODEL}${MODEL}${R}"
+    else
+        seg 10 "${B}${C_MODEL}${MODEL}${R}"
+    fi
+    if [ -n "$PERFIL_NAME" ]; then
+        PERFIL_MARK=""; [ "$PERFIL_MOD" = "true" ] && PERFIL_MARK="*"
+        seg 3 "${C_MUT}perfil ${C_TXT}${PERFIL_NAME}${PERFIL_MARK}${R}"
+    fi
+    case "$PERM_MODE" in
+        bypassPermissions) seg 8 "$(bg '#F87171')$(fg '#1E1E1E')${B} BYPASS ${R}" ;;
+        acceptEdits)       seg 7 "${B}${C_WARN}acepta ediciones${R}" ;;
+        plan)              seg 7 "${B}${C_MODEL}modo plan${R}" ;;
+        auto|dontAsk)      seg 7 "${B}${C_WARN}${PERM_MODE}${R}" ;;
     esac
-    WIN_STR="ventana $CONTEXT_TOTAL_FMT"
-    [ -n "$SRC_STR" ] && WIN_STR="$WIN_STR ($SRC_STR)"
-    [ "$WIN_SRC" = "server" ] && [ -n "$SRV_NCTX" ] && WIN_STR="ventana $(fmt_k "$SRV_NCTX") (servidor)"
-    LINE3="${LINE3} ${GRAY}│${RESET} ${DIM}${WIN_STR}${RESET}"
-    [ -n "$MAX_OUT" ] && LINE3="${LINE3} ${DIM}· salida máx $(fmt_k "$MAX_OUT")${RESET}"
-    [ -n "$COMPACT_AT" ] && LINE3="${LINE3} ${DIM}· autocompacta a $(fmt_k "$COMPACT_AT")${RESET}"
+    # Escucha: hablando > ptt > escucha continua > apagada.
+    VFOCUS=""
+    [ -n "$VOICE_TGT" ] && [ "$VOICE_TGT" != "self" ] && VFOCUS=" ${C_WARN}→ ${VOICE_LBL:-$VOICE_TGT}"
+    if [ "$VOICE_SPEAK" = "true" ]; then
+        seg 7 "${B}${C_WARN}▶ hablando${R}${VFOCUS}${R}"
+    elif [ "$VOICE_MODE" = "ptt" ]; then
+        seg 7 "${B}$(fg '#9CDCFE')◉ ptt${R}${VFOCUS}${R}"
+    elif [ "$VOICE_ON" = "true" ]; then
+        seg 7 "${B}${C_OK}● escucha${R}${VFOCUS}${R}"
+    else
+        seg 2 "${C_MUT}○ voz off${R}"
+    fi
+    if [ "$NOT_CLAUDE" = "1" ]; then
+        if [ "$SRV_ONLINE" = "true" ]; then seg 6 "${C_OK}● en línea${R}"
+        elif [ "$SRV_ONLINE" = "false" ]; then seg 8 "${B}${C_BAD}○ sin respuesta${R}"; fi
+    fi
+    [ "$IS_CYBER" = "1" ] && seg 9 "$(bg '#F87171')$(fg '#1E1E1E')${B} CYBER ${R}"
+    seg 4 "${C_TXT}${CURRENT_TIME}${R}"
+} | fit_line
+
+# ===== LÍNEA 2: medidores =====
+TOTAL_IN_FMT=$(format_tokens $TOTAL_INPUT)
+TOTAL_OUT_FMT=$(format_tokens $TOTAL_OUTPUT)
+GLM_NO_LIMITS=0
+[ "$IS_GLM" = "1" ] && [ "$RATE_5H" -eq 0 ] && [ "$RATE_7D" -eq 0 ] && GLM_NO_LIMITS=1
+{
+    COMPACT_STR=""
+    [ -n "$COMPACT_AT" ] && COMPACT_STR=" ${C_MUT}⟳$(fmt_k "$COMPACT_AT")${R}"
+    seg 10 "${B}${C_TXT}ctx${R} $(bar "$CONTEXT_PCT") ${B}$(level_color "$CONTEXT_PCT")${CONTEXT_PCT}%${R} ${C_MUT}${CONTEXT_USED_FMT}/${CONTEXT_TOTAL_FMT}${R}${COMPACT_STR}"
+
+    if [ "$GLM_NO_LIMITS" = "1" ]; then
+        # z.ai no expone cuota: se pinta el uso real de la sesión.
+        USAGE="${B}${C_TXT}uso${R} ${C_INFO}↓${TOTAL_IN_FMT}${C_SEP}/${C_GIT}↑${TOTAL_OUT_FMT}${R}"
+        PC_HIT=$(echo "$INPUT" | jq -r '.prompt_cache.hit_ratio // empty')
+        if [ -n "$PC_HIT" ]; then
+            USAGE="${USAGE} ${C_MUT}cache $(printf '%.0f' "$(echo "$PC_HIT * 100" | bc -l)")%${R}"
+        fi
+        seg 8 "$USAGE"
+    elif [ "$NOT_CLAUDE" = "0" ]; then
+        R5=""; [ -n "$RESET_5H" ] && R5=" ${C_MUT}→${RESET_5H}${R}"
+        seg 9 "${B}${C_TXT}5h${R} $(bar "$RATE_5H") ${B}$(level_color "$RATE_5H")${RATE_5H}%${R}${R5}"
+        R7=""; [ -n "$RESET_7D" ] && R7=" ${C_MUT}→${RESET_7D}${R}"
+        seg 6 "${B}${C_TXT}7d${R} $(bar "$RATE_7D") ${B}$(level_color "$RATE_7D")${RATE_7D}%${R}${R7}"
+    fi
+
+    # Coste. Con GLM, .cost.total_cost_usd sale con precios Anthropic y es falso: se pinta el
+    # consumo estimado en créditos del Coding Plan ("~" = estimación).
+    if [ "$IS_GLM" = "1" ]; then
+        seg 8 "${B}${C_COST}~ⓒ$(printf '%.1f' "${EST_CR:-0}" 2>/dev/null || echo 0)${R}"
+    elif [ "$COST_KIND" = "free" ]; then
+        seg 8 "${C_COST}local · sin coste${R}"
+    elif [ "$COST_KIND" = "unpriced" ]; then
+        seg 8 "${C_COST}sin tarifa${R}"
+    else
+        seg 8 "${B}${C_COST}\$${TOTAL_COST}${R}"
+    fi
+} | fit_line
+
+# ===== LÍNEA 3: detalle =====
+{
+    if [ -n "$GIT_BRANCH" ]; then
+        GS=""; [ -n "$GIT_STATUS" ] && GS=" ${C_MUT}${GIT_STATUS}${R}"
+        seg 6 "${C_GIT}⎇ ${GIT_BRANCH}${R}${GS}"
+    fi
+    seg 4 "${C_OK}+${LINES_ADDED}${C_SEP}/${C_BAD}-${LINES_REMOVED}${R}"
+    if [ "$GLM_NO_LIMITS" = "0" ]; then
+        seg 3 "${C_MUT}tokens ${C_INFO}↓${TOTAL_IN_FMT}${C_SEP}/${C_GIT}↑${TOTAL_OUT_FMT}${R}"
+    fi
+    [ "$SESSION_DURATION" -gt 0 ] && seg 3 "${C_MUT}◷ ${C_TXT}$(format_duration $SESSION_DURATION)${R}"
+    seg 2 "${C_DIR}${CURRENT_DIR}${R}"
+    if [ "$NOT_CLAUDE" = "1" ]; then
+        ACC_DESC="${C_TXT}${ACC_LABEL}${R}"
+        [ -n "$ACC_EMAIL" ] && ACC_DESC="${ACC_DESC} ${C_INFO}${ACC_EMAIL}${R}"
+        [ -n "$ACC_URL" ] && ACC_DESC="${ACC_DESC} ${C_MUT}@ $(printf '%s' "$ACC_URL" | sed -E 's#^https?://##; s#/v1(beta)?$##')${R}"
+        seg 5 "$ACC_DESC"
+    elif [ -n "$ACC_EMAIL" ]; then
+        seg 5 "${C_MUT}Anthropic ${C_INFO}${ACC_EMAIL}${R}"
+    fi
+    if [ -n "$ACC_ID" ]; then
+        case "$WIN_SRC" in
+            server) SRC_STR="servidor" ;; preset) SRC_STR="preset" ;; catalog) SRC_STR="catálogo" ;;
+            claude) SRC_STR="" ;; *) SRC_STR="sin dato" ;;
+        esac
+        WIN_STR="ventana $CONTEXT_TOTAL_FMT"
+        [ -n "$SRC_STR" ] && WIN_STR="$WIN_STR ($SRC_STR)"
+        [ "$WIN_SRC" = "server" ] && [ -n "$SRV_NCTX" ] && WIN_STR="ventana $(fmt_k "$SRV_NCTX") (servidor)"
+        [ -n "$MAX_OUT" ] && WIN_STR="$WIN_STR · salida máx $(fmt_k "$MAX_OUT")"
+        seg 1 "${C_MUT}${WIN_STR}${R}"
+    fi
     if [ "$ACC_LOCAL" = "true" ]; then
         if [ -n "$SPD_TTFT$SPD_GEN" ]; then
-            SPD="⚡"
+            SPD="↯"
             [ -n "$SPD_TTFT" ] && SPD="$SPD TTFT $(printf '%.2f' "$SPD_TTFT") s"
             [ -n "$SPD_GEN" ] && SPD="$SPD · gen $(printf '%.1f' "$SPD_GEN") tok/s"
             [ -n "$SPD_PROMPT" ] && SPD="$SPD · lectura $(printf '%.0f' "$SPD_PROMPT") tok/s"
             if [ -n "$SPD_DRAFT_N" ] && [ "$SPD_DRAFT_N" != "0" ]; then
                 SPD="$SPD · espec. $(( ${SPD_DRAFT_OK:-0} * 100 / SPD_DRAFT_N ))%"
             fi
-            LINE3="${LINE3} ${GRAY}│${RESET} ${CYAN}${SPD}${RESET}"
+            seg 5 "${C_INFO}${SPD}${R}"
         else
-            LINE3="${LINE3} ${GRAY}│${RESET} ${DIM}⚡ sin medidas aún${RESET}"
+            seg 4 "${C_MUT}↯ sin medidas aún${R}"
         fi
     fi
-fi
-
-# Sin bloque .fnharness (binario oficial de claude) no hay línea de cuenta, salvo que
-# se conozca el correo: así se distingue la cuenta personal de la de empresa.
-if [ -z "$LINE3" ] && [ -z "$ACC_ID" ] && [ -n "$ACC_EMAIL" ]; then
-    LINE3="${BOLD}${MAGENTA}claude${RESET} ${DIM}Anthropic${RESET} ${CYAN}${ACC_EMAIL}${RESET}"
-fi
-
-echo -e "$LINE1"
-echo -e "$LINE2"
-if [ -n "$LINE3" ]; then echo -e "$LINE3"; fi
+    [ -n "$SESSION_ID" ] && seg 1 "${C_MUT}emberh --resume ${SESSION_ID}${R}"
+} | fit_line

@@ -254,9 +254,10 @@ function StatusLineInner({
   // One Text per line: truncating a multi-line styled Text cuts the first line
   // but leaves the colour spans of the next ones where they were, so on a
   // narrow terminal the colours slide off their words.
+  // No dimColor: the script picks its own colours (it used to grey out the whole bar).
   return <Box paddingX={paddingX} gap={2}>
       {statusLineText ? <Box flexDirection="column">
-          {statusLineText.split('\n').map((line, i) => <Text key={i} dimColor wrap="truncate">
+          {statusLineText.split('\n').map((line, i) => <Text key={i} wrap="truncate">
               <Ansi>{line}</Ansi>
             </Text>)}
         </Box> : isFullscreenEnvEnabled() ? <Text> </Text> : null}
