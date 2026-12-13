@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import {
   composeDictationBlock,
   DictationController,
@@ -12,6 +12,8 @@ function fakePrompt(initial = '', cursor = initial.length) {
     input: initial,
     cursor,
     idle: true,
+    /** Lo que el prompt envió como si fuera Enter. */
+    sent: [] as string[],
     io: null as unknown as DictationIO,
     /** La persona teclea o borra: cambia el texto sin pasar por el dictado. */
     type(value: string, at = value.length) {
@@ -27,6 +29,11 @@ function fakePrompt(initial = '', cursor = initial.length) {
       p.cursor = c
     },
     isIdle: () => p.idle,
+    submit: t => {
+      p.sent.push(t)
+      p.input = ''
+      p.cursor = 0
+    },
   }
   return p
 }
@@ -158,6 +165,72 @@ describe('DictationController', () => {
     expect(prompt.cursor).toBe(prompt.input.length)
     expect(ctl.getInterimRange()).toBeNull()
     expect(ctl.isActive()).toBe(false)
+  })
+
+  describe('end con submit', () => {
+    const tick = () => new Promise(r => setTimeout(r, 0))
+    const saved = process.env.FNHARNESS_DICTATION_AUTOSEND
+    afterEach(() => {
+      if (saved === undefined) delete process.env.FNHARNESS_DICTATION_AUTOSEND
+      else process.env.FNHARNESS_DICTATION_AUTOSEND = saved
+    })
+
+    test('submit:true envía el prompt (lo dictado más lo tecleado) como Enter', async () => {
+      const { prompt, ctl } = setup('antes ', 6)
+      ctl.handle(req('begin'))
+      ctl.handle(req('update', { committed: 'hola', interim: 'mun' }))
+      expect(ctl.handle(req('end', { final: 'Hola, mundo.', submit: true }))).toEqual({ ok: true, submitted: true })
+      await tick()
+      expect(prompt.sent).toEqual(['antes Hola, mundo.'])
+      expect(prompt.input).toBe('')
+      expect(ctl.isActive()).toBe(false)
+    })
+
+    test('sin submit, o con submit:false, solo escribe', async () => {
+      const { prompt, ctl } = setup()
+      ctl.handle(req('begin'))
+      ctl.handle(req('end', { final: 'uno' }))
+      ctl.handle(req('begin', { id: 'd2' }))
+      ctl.handle(req('end', { id: 'd2', final: 'dos', submit: false }))
+      await tick()
+      expect(prompt.sent).toEqual([])
+      expect(prompt.input).toBe('uno dos')
+    })
+
+    test('nunca envía si el prompt queda vacío', async () => {
+      const { prompt, ctl } = setup()
+      ctl.handle(req('begin'))
+      ctl.handle(req('update', { committed: 'ruido' }))
+      expect(ctl.handle(req('end', { final: '', submit: true }))).toEqual({ ok: true })
+      ctl.handle(req('begin', { id: 'd2' }))
+      expect(ctl.handle(req('end', { id: 'd2', final: '   ', submit: true }))).toEqual({ ok: true })
+      await tick()
+      expect(prompt.sent).toEqual([])
+    })
+
+    test('FNHARNESS_DICTATION_AUTOSEND=0 ignora el submit', async () => {
+      process.env.FNHARNESS_DICTATION_AUTOSEND = '0'
+      const { prompt, ctl } = setup()
+      ctl.handle(req('begin'))
+      expect(ctl.handle(req('end', { final: 'hola', submit: true }))).toEqual({ ok: true })
+      await tick()
+      expect(prompt.sent).toEqual([])
+      expect(prompt.input).toBe('hola')
+    })
+
+    test('un prompt sin submit() registrado solo escribe', () => {
+      const { prompt, ctl } = setup()
+      prompt.io.submit = undefined
+      ctl.handle(req('begin'))
+      expect(ctl.handle(req('end', { final: 'hola', submit: true }))).toEqual({ ok: true })
+      expect(prompt.input).toBe('hola')
+    })
+
+    test('parseo: submit debe ser booleano', () => {
+      expect(parseDictationRequest({ op: 'end', id: 'a', submit: true })).toEqual({ type: 'dictation', op: 'end', id: 'a', submit: true })
+      expect(parseDictationRequest({ op: 'end', id: 'a', submit: 'si' })).toBe('submit must be a boolean')
+      expect(parseDictationRequest({ op: 'end', id: 'a', submit: null })).toEqual({ type: 'dictation', op: 'end', id: 'a' })
+    })
   })
 
   test('end reconcilia cuando el final difiere de lo mostrado', () => {
