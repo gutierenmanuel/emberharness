@@ -11,6 +11,7 @@ import {
   glueVoiceIntoQueue,
   parseVoiceLine,
   splitCommand,
+  voiceListenEnvMode,
   voiceStatusJson,
 } from './voiceListenRuntime.js'
 import { unwrapVoiceText, voiceDisplayText, wrapVoiceText } from './voiceOrigin.js'
@@ -330,5 +331,16 @@ print(json.dumps({"type":"utterance","text":"arranque " + str(n + 1),"mic":"omi"
     a.stop()
     expect(b.start()).toEqual({ started: true })
     b.stop()
+  })
+})
+
+describe('FNHARNESS_VOICE_LISTEN: modo de arranque', () => {
+  test('1 y on = on, ptt = ptt, el resto apagado', () => {
+    expect(voiceListenEnvMode({ FNHARNESS_VOICE_LISTEN: '1' })).toBe('on')
+    expect(voiceListenEnvMode({ FNHARNESS_VOICE_LISTEN: 'on' })).toBe('on')
+    expect(voiceListenEnvMode({ FNHARNESS_VOICE_LISTEN: ' PTT ' })).toBe('ptt')
+    expect(voiceListenEnvMode({ FNHARNESS_VOICE_LISTEN: '0' })).toBeNull()
+    expect(voiceListenEnvMode({ FNHARNESS_VOICE_LISTEN: '' })).toBeNull()
+    expect(voiceListenEnvMode({})).toBeNull()
   })
 })

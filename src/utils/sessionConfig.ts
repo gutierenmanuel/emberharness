@@ -90,8 +90,9 @@ export function normalizeValue(op: string, raw: unknown): NormalizedValue {
     case 'voiceListen': {
       const v = text.toLowerCase()
       if (['on', 'true', 'enabled', '1'].includes(v)) return { ok: true, value: 'on' }
+      if (v === 'ptt') return { ok: true, value: 'ptt' }
       if (['off', 'false', 'disabled', '0'].includes(v)) return { ok: true, value: 'off' }
-      return { ok: false, error: `voiceListen no válido: "${text}". Opciones: on, off` }
+      return { ok: false, error: `voiceListen no válido: "${text}". Opciones: on, ptt, off` }
     }
     case 'perfil':
       if (!/^[\w.-]+$/.test(text)) return { ok: false, error: `Nombre de perfil no válido: "${text}"` }
@@ -103,7 +104,7 @@ export function normalizeValue(op: string, raw: unknown): NormalizedValue {
 /** ¿Hay que preguntar a la persona antes de aplicar? Subir permisos, cambiar de perfil y encender el micrófono. */
 export function requiresConfirmation(op: string, value: unknown): boolean {
   if (op === 'perfil') return true
-  if (op === 'voiceListen') return value === 'on'
+  if (op === 'voiceListen') return value === 'on' || value === 'ptt'
   if (op === 'permissionMode') return typeof value === 'string' && RAISING_PERMISSION_MODES.includes(value)
   return false
 }
@@ -116,7 +117,7 @@ export function readSessionConfig(state: AppState): Record<SessionConfigOp, stri
     thinking: state.thinkingEnabled !== false,
     permissionMode: state.toolPermissionContext.mode,
     perfil: state.perfil ? `${state.perfil.name}${state.perfil.modified ? '*' : ''}` : 'ninguno',
-    voiceListen: voiceListenStatus().running ? 'on' : 'off',
+    voiceListen: voiceListenStatus().running ? (voiceListenStatus().mode ?? 'on') : 'off',
   }
 }
 
@@ -236,17 +237,23 @@ async function applyVoiceListenOp(
   log: (applied: boolean, pending?: boolean) => void,
 ): Promise<SessionConfigResult> {
   const op = 'voiceListen'
-  const { startVoiceListen, stopVoiceListen } = await import('./voiceListenRuntime.js')
+  const { applyVoiceListenMode, stopVoiceListen } = await import('./voiceListenRuntime.js')
   if (value === 'off') {
     stopVoiceListen()
     log(true)
     return { ok: true, applied: true, needsConfirm: false, op, from: before, to: 'off', message: 'Escucha por voz apagada.' }
   }
-  const r = startVoiceListen()
-  if (!r.started && r.reason === 'locked') return fail(op, 'Otra sesión ya está escuchando (lock tomado); apágala allí primero')
-  if (!r.started && r.reason === 'empty_cmd') return fail(op, 'FNHARNESS_VOICE_CMD está vacío')
+  const mode = value === 'ptt' ? 'ptt' : 'on'
+  const r = applyVoiceListenMode(mode)
+  if (r.kind === 'failed' && r.reason === 'locked') return fail(op, 'Otra sesión ya está escuchando (lock tomado); apágala allí primero')
+  if (r.kind === 'failed' && r.reason === 'empty_cmd') return fail(op, 'FNHARNESS_VOICE_CMD está vacío')
+  if (r.kind === 'failed') return fail(op, 'El dictado externo está desactivado (FNHARNESS_DICTATION=0): el modo ptt no tendría voz')
   log(true)
-  return { ok: true, applied: true, needsConfirm: false, op, from: before, to: 'on', message: 'Escucha por voz encendida: lo que diga la persona llegará como mensaje suyo.' }
+  const message =
+    mode === 'ptt'
+      ? 'Escucha por voz en modo ptt: la sesión solo oye el dictado (F9 o toque en el Omi), que se envía solo al terminar.'
+      : 'Escucha por voz encendida: lo que diga la persona llegará como mensaje suyo.'
+  return { ok: true, applied: true, needsConfirm: false, op, from: before, to: mode, message }
 }
 
 async function applyPermissionMode(

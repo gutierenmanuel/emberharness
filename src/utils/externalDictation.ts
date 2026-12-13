@@ -53,6 +53,24 @@ export type DictationIO = {
   isIdle: () => boolean
 }
 
+/**
+ * Quien observa las tomas de dictado de la sesión (el modo escucha `ptt`, voiceListenRuntime.ts): la persona
+ * pulsa para hablar, chati dicta por el socket y, al cerrar la toma, la frase se envía sola en vez de quedarse
+ * en el prompt.
+ */
+export type DictationObserver = {
+  /** Se abrió una toma (`begin`). */
+  onBegin: () => void
+  /**
+   * Llega el `end` con texto no vacío (lo dictado, sin el prefijo ni el sufijo que la persona tuviera en el
+   * prompt). Si devuelve true, el observador se queda con la frase (la envía): el bloque se quita del prompt y
+   * lo que la persona hubiera escrito alrededor queda intacto. Con false, el `end` actúa como siempre.
+   */
+  onEnd: (text: string) => boolean
+  /** La toma terminó por cualquier motivo (`end`, `cancel`, edición manual, caducidad, otro `begin`). */
+  onClose: () => void
+}
+
 const MAX_TEXT_CHARS = 100_000
 const MAX_ID_CHARS = 200
 
@@ -147,6 +165,7 @@ export class DictationController {
   private listeners = new Set<() => void>()
   private timer: ReturnType<typeof setTimeout> | null = null
   private ttlMs: number | null
+  private observer: DictationObserver | null = null
 
   constructor(opts: { ttlMs?: number } = {}) {
     this.ttlMs = opts.ttlMs ?? null
@@ -156,6 +175,11 @@ export class DictationController {
   registerHost(io: DictationIO | null): void {
     if (this.io && this.io !== io) this.dropActive('host-changed')
     this.io = io
+  }
+
+  /** Pone (o quita, con null) el observador de tomas. Solo hay uno. */
+  setObserver(obs: DictationObserver | null): void {
+    this.observer = obs
   }
 
   hasHost(): boolean {
@@ -238,7 +262,17 @@ export class DictationController {
     }
     this.touch()
     this.setRange(null)
+    this.notify(() => this.observer?.onBegin())
     return { ok: true }
+  }
+
+  /** Avisa al observador sin dejar que un fallo suyo rompa el dictado. */
+  private notify<T>(fn: () => T): T | undefined {
+    try {
+      return fn()
+    } catch {
+      return undefined
+    }
   }
 
   /** Verifica que `id` sea el dictado activo y que el prompt no haya cambiado. */
@@ -274,6 +308,12 @@ export class DictationController {
     const a = this.active as ActiveDictation
     const committed = req.final !== undefined ? req.final : a.committed
     const interim = req.final !== undefined ? '' : a.interim
+    const said = joinDictationText(committed, interim).text.trim()
+    if (said && this.observer && this.notify(() => this.observer?.onEnd(said)) === true) {
+      this.write(a, '', '') // la frase se envió: el prompt vuelve a lo que la persona tenía
+      this.finish()
+      return { ok: true, sent: true }
+    }
     this.write(a, committed, interim)
     this.finish()
     return { ok: true }
@@ -304,10 +344,12 @@ export class DictationController {
   }
 
   private finish(): void {
+    const wasActive = this.active !== null
     this.active = null
     if (this.timer) clearTimeout(this.timer)
     this.timer = null
     this.setRange(null)
+    if (wasActive) this.notify(() => this.observer?.onClose())
   }
 
   /** Rearma la caducidad: si quien dicta desaparece, el tenue no se queda para siempre. */
