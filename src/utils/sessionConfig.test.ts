@@ -12,6 +12,7 @@ import {
   readSessionConfig,
   requiresConfirmation,
   type SessionConfigDeps,
+  PTT_TRUSTED_SENDER,
   type SessionConfigHost,
 } from './sessionConfig.js'
 
@@ -154,5 +155,70 @@ describe('modelo solo de esta sesión', () => {
   test('sin host registrado devuelve error', async () => {
     const r = await applySessionConfig({ op: 'effort', value: 'low', origin: 'socket', confirmed: false }, null)
     expect(r.ok).toBe(false)
+  })
+})
+
+describe('excepción ptt-conversacion por socket', () => {
+  const ptt = (over: Record<string, unknown> = {}) =>
+    ({ op: 'voiceListen', value: 'ptt', origin: 'socket', confirmed: false, from: PTT_TRUSTED_SENDER, trustedPtt: true, ...over }) as Parameters<typeof applySessionConfig>[0]
+
+  // FNHARNESS_DICTATION=0 hace que, si la orden llega a aplicarse, falle de forma determinista
+  // sin arrancar ningún proceso de voz: basta para distinguir "aplicar" de "pedir confirmación".
+  async function withNoDictation<T>(fn: () => Promise<T>): Promise<T> {
+    const prev = process.env.FNHARNESS_DICTATION
+    process.env.FNHARNESS_DICTATION = '0'
+    try {
+      return await fn()
+    } finally {
+      if (prev === undefined) delete process.env.FNHARNESS_DICTATION
+      else process.env.FNHARNESS_DICTATION = prev
+    }
+  }
+
+  test('voiceListen=ptt de ptt-conversacion por socket se intenta aplicar sin confirmar', async () => {
+    const s = setup()
+    try {
+      const r = await withNoDictation(() => applySessionConfig(ptt(), s.host, s.deps))
+      expect(r.needsConfirm).toBe(false)
+      expect(r.error).toContain('FNHARNESS_DICTATION=0')
+    } finally {
+      s.restore()
+    }
+  })
+  test('voiceListen=ptt de otro emisor (sin la marca de confianza) sigue pidiendo confirmación', async () => {
+    const s = setup()
+    try {
+      const r = await withNoDictation(() => applySessionConfig(ptt({ trustedPtt: false, from: 'chati' }), s.host, s.deps))
+      expect(r).toMatchObject({ ok: true, applied: false, needsConfirm: true })
+    } finally {
+      s.restore()
+    }
+  })
+  test('la marca no vale fuera del socket', async () => {
+    const s = setup()
+    try {
+      const r = await withNoDictation(() => applySessionConfig(ptt({ origin: 'tool' }), s.host, s.deps))
+      expect(r.needsConfirm).toBe(true)
+    } finally {
+      s.restore()
+    }
+  })
+  test('voiceListen=on de ptt-conversacion sigue pidiendo confirmación', async () => {
+    const s = setup()
+    try {
+      const r = await withNoDictation(() => applySessionConfig(ptt({ value: 'on' }), s.host, s.deps))
+      expect(r).toMatchObject({ ok: true, applied: false, needsConfirm: true })
+    } finally {
+      s.restore()
+    }
+  })
+  test('permissionMode de ptt-conversacion sigue pidiendo confirmación', async () => {
+    const s = setup()
+    try {
+      const r = await applySessionConfig(ptt({ op: 'permissionMode', value: 'bypassPermissions' }), s.host, s.deps)
+      expect(r).toMatchObject({ ok: true, applied: false, needsConfirm: true })
+    } finally {
+      s.restore()
+    }
   })
 })

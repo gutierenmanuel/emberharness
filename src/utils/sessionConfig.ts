@@ -129,6 +129,24 @@ export type SessionConfigRequest = {
   confirmed: boolean
   /** Dirección del emisor cuando viene por el socket. */
   from?: string
+  /**
+   * Solo lo pone el buzón UDS cuando el emisor es exactamente PTT_TRUSTED_SENDER.
+   * Exime de confirmar únicamente `voiceListen=ptt` (ver isTrustedPttRequest).
+   */
+  trustedPtt?: boolean
+}
+
+/** Emisor (`from` del mensaje de control) que puede activar el modo ptt sin confirmar. */
+export const PTT_TRUSTED_SENDER = 'ptt-conversacion'
+
+/**
+ * Excepción estrecha a la confirmación: `voiceListen=ptt` llegado por el socket
+ * UDS local de un emisor de confianza. El modo ptt solo deja pasar el dictado que
+ * la persona inicia a mano, así que no escala nada. Cualquier otro op o valor
+ * (incluido voiceListen=on) sigue pidiendo confirmación.
+ */
+function isTrustedPttRequest(req: SessionConfigRequest, value: unknown): boolean {
+  return req.trustedPtt === true && req.origin === 'socket' && req.op === 'voiceListen' && value === 'ptt'
 }
 
 export type SessionConfigResult = {
@@ -192,7 +210,7 @@ export async function applySessionConfig(
   const log = (applied: boolean, pending = false) =>
     logSessionConfig({ op, de: before, a: value, origen: req.origin, applied, pending, remitente: req.from }, deps)
 
-  if (requiresConfirmation(op, value) && !req.confirmed) {
+  if (requiresConfirmation(op, value) && !req.confirmed && !isTrustedPttRequest(req, value)) {
     log(false, true)
     return { ok: true, applied: false, needsConfirm: true, op, from: before, to: value }
   }
