@@ -1368,6 +1368,7 @@ export function REPL({
   const insertTextRef = useRef<{
     insert: (text: string) => void;
     setInputWithCursor: (value: string, cursor: number) => void;
+    submit: (text: string) => void;
     cursorOffset: number;
   } | null>(null);
 

@@ -10,6 +10,7 @@ import {
   defaultBackoff,
   glueVoiceIntoQueue,
   parseVoiceLine,
+  retryVoiceStartWhileLocked,
   splitCommand,
   voiceListenEnvMode,
   voiceStatusJson,
@@ -114,6 +115,39 @@ describe('lock', () => {
     expect(b).not.toBeNull()
     expect(readFileSync(p, 'utf8')).toBe(String(process.pid))
     b!.release()
+  })
+})
+
+describe('retryVoiceStartWhileLocked', () => {
+  const locked = { started: false, reason: 'locked' } as const
+  test('reintenta mientras el lock está tomado y para al conseguirlo', async () => {
+    let calls = 0
+    let done: unknown = null
+    retryVoiceStartWhileLocked(() => (++calls < 3 ? locked : { started: true }), {
+      waitMs: 5000,
+      intervalMs: 10,
+      log: () => {},
+      onDone: r => (done = r),
+    })
+    await until(() => done !== null)
+    expect(calls).toBe(3)
+    expect(done).toEqual({ started: true })
+  })
+  test('se rinde al agotar la espera y no reintenta otros motivos', async () => {
+    let done: unknown = null
+    retryVoiceStartWhileLocked(() => locked, { waitMs: 40, intervalMs: 10, log: () => {}, onDone: r => (done = r) })
+    await until(() => done !== null)
+    expect(done).toEqual(locked)
+    let calls = 0
+    retryVoiceStartWhileLocked(() => (calls++, { started: false, reason: 'empty_cmd' }), { waitMs: 5000, intervalMs: 10, log: () => {} })
+    expect(calls).toBe(1)
+  })
+  test('cancelar detiene los reintentos', async () => {
+    let calls = 0
+    const cancel = retryVoiceStartWhileLocked(() => (calls++, locked), { waitMs: 5000, intervalMs: 10, log: () => {} })
+    cancel()
+    await new Promise(r => setTimeout(r, 60))
+    expect(calls).toBe(1)
   })
 })
 

@@ -182,6 +182,7 @@ type Props = {
   insertTextRef?: React.MutableRefObject<{
     insert: (text: string) => void;
     setInputWithCursor: (value: string, cursor: number) => void;
+    submit: (text: string) => void;
     cursorOffset: number;
   } | null>;
   voiceInterimRange?: {
@@ -282,6 +283,10 @@ function PromptInput({
         lastInternalInputRef.current = value;
         onInputChange(value);
         setCursorOffset(cursor);
+      },
+      // Dictado externo con `submit: true`: lo mismo que pulsar Enter con ese texto.
+      submit: (text: string) => {
+        void onSubmit(text);
       }
     };
   }
