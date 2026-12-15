@@ -63,7 +63,7 @@ Qué pasa en `ptt`:
 
 1. Al llegar un `begin` de dictado se corta la voz que suene (igual que un `speech_start` con `barge: true`: la persona pulsa para hablar, así que la sesión se calla), y la línea de estado de voz dice `🎙 dictando…` mientras la toma está abierta. Lo que se va diciendo se ve en el prompt (confirmado normal, provisional tenue), como en cualquier dictado externo.
 2. Al llegar el `end` con texto no vacío, la frase **se envía sola** como mensaje de voz (origen `voice`, mic `dictado`), sin pulsar Enter, y el texto dictado se quita del prompt (lo que la persona tuviera escrito alrededor no se toca). Un `end` vacío, un `cancel`, tecleo encima del dictado o la caducidad de la toma no envían nada.
-3. La respuesta de ese turno se dice en voz alta exactamente igual que en `on` (según `hablar` de `~/.config/fnharness/voces.json`, por defecto `voz`: se contestan los turnos de voz). Los turnos tecleados no se hablan.
+3. La respuesta de ese turno se dice en voz alta exactamente igual que en `on` (según `hablar` de `~/.config/fnharness/voces.json`, por defecto `voz`: se contestan los turnos de voz). Los turnos tecleados no se hablan. Excepción: si el `end` trae `"mic": "movil"` (la orden llegó por el asistente del teléfono), la respuesta no suena en el PC, porque el puente del Omi la sintetiza y la reproduce en el móvil.
 4. En reposo la línea dice `🎙 ptt: F9 o toque en el Omi`.
 5. Mientras `ptt` esté activo la sesión escribe `$XDG_RUNTIME_DIR/voz-ptt-sesion.json` (`{"pid": <pid>, "since": <epoch en segundos>}`) para que el puente del Omi sepa a qué sesión dirigir el dictado. Se borra al apagar la escucha, al salir de `ptt` o al cerrar la sesión, solo si el fichero sigue siendo de esta sesión (si otra entró en `ptt` después, es suyo).
 

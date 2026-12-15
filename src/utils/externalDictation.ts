@@ -33,6 +33,11 @@ export type DictationRequest = {
   final?: string
   /** Solo en `end`: enviar el prompt como si la persona pulsara Enter (si queda con texto). */
   submit?: boolean
+  /**
+   * Solo en `end`: micrófono de origen de la toma (p. ej. `movil`, el asistente del teléfono). Lo usa el modo
+   * `ptt` como `mic` del mensaje de voz; con un micrófono remoto la respuesta no se dice por el PC.
+   */
+  mic?: string
 }
 
 export type InterimRange = { start: number; end: number }
@@ -70,7 +75,7 @@ export type DictationObserver = {
    * prompt). Si devuelve true, el observador se queda con la frase (la envía): el bloque se quita del prompt y
    * lo que la persona hubiera escrito alrededor queda intacto. Con false, el `end` actúa como siempre.
    */
-  onEnd: (text: string) => boolean
+  onEnd: (text: string, mic?: string) => boolean
   /** La toma terminó por cualquier motivo (`end`, `cancel`, edición manual, caducidad, otro `begin`). */
   onClose: () => void
 }
@@ -99,6 +104,10 @@ export function parseDictationRequest(d: Record<string, unknown>): DictationRequ
   if (d.submit !== undefined && d.submit !== null) {
     if (typeof d.submit !== 'boolean') return 'submit must be a boolean'
     req.submit = d.submit
+  }
+  if (d.mic !== undefined && d.mic !== null) {
+    if (typeof d.mic !== 'string' || d.mic.length > 32) return 'mic must be a short string'
+    if (d.mic) req.mic = d.mic
   }
   return req
 }
@@ -318,7 +327,7 @@ export class DictationController {
     const committed = req.final !== undefined ? req.final : a.committed
     const interim = req.final !== undefined ? '' : a.interim
     const said = joinDictationText(committed, interim).text.trim()
-    if (said && this.observer && this.notify(() => this.observer?.onEnd(said)) === true) {
+    if (said && this.observer && this.notify(() => this.observer?.onEnd(said, req.mic)) === true) {
       this.write(a, '', '') // la frase se envió: el prompt vuelve a lo que la persona tenía
       this.finish()
       return { ok: true, sent: true }

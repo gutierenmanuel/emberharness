@@ -66,6 +66,16 @@ export function voiceDisplayText(text: string, origin: VoiceOrigin, owner: strin
   return `🎙 ${owner}(${origin.mic}): ${unwrapVoiceText(text)}`
 }
 
+/**
+ * Micrófonos remotos: la persona habla desde otro aparato (el asistente del teléfono, `movil`) y la respuesta se oye
+ * allí, así que la sesión no la dice por los altavoces del PC.
+ */
+export const REMOTE_MICS: ReadonlySet<string> = new Set(['movil'])
+
+export function isRemoteMic(mic: unknown): boolean {
+  return typeof mic === 'string' && REMOTE_MICS.has(mic)
+}
+
 export function isVoiceOrigin(origin: unknown): origin is VoiceOrigin {
   return (
     typeof origin === 'object' &&
