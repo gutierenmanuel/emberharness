@@ -167,6 +167,24 @@ describe('DictationController', () => {
     expect(ctl.isActive()).toBe(false)
   })
 
+  describe('end con mic', () => {
+    test('parseDictationRequest acepta mic y rechaza uno no válido', () => {
+      expect(parseDictationRequest({ op: 'end', id: 'd1', final: 'x', mic: 'movil' })).toMatchObject({ mic: 'movil' })
+      expect(parseDictationRequest({ op: 'end', id: 'd1', mic: 3 })).toBe('mic must be a short string')
+      expect(parseDictationRequest({ op: 'end', id: 'd1', final: 'x' })).not.toHaveProperty('mic')
+    })
+    test('el observador recibe el mic de la toma', () => {
+      const { ctl } = setup()
+      const got: Array<[string, string | undefined]> = []
+      ctl.setObserver({ onBegin: () => {}, onEnd: (t, m) => (got.push([t, m]), true), onClose: () => {} })
+      ctl.handle(req('begin'))
+      ctl.handle(req('end', { final: 'hola', mic: 'movil' }))
+      ctl.handle(req('begin', { id: 'd2' }))
+      ctl.handle(req('end', { id: 'd2', final: 'adiós' }))
+      expect(got).toEqual([['hola', 'movil'], ['adiós', undefined]])
+    })
+  })
+
   describe('end con submit', () => {
     const tick = () => new Promise(r => setTimeout(r, 0))
     const saved = process.env.FNHARNESS_DICTATION_AUTOSEND

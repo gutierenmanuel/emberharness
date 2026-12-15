@@ -60,7 +60,7 @@ import { join } from 'path'
 import { logForDebugging } from './debug.js'
 import { getSessionId } from '../bootstrap/state.js'
 import { getOwnSessionAlias } from './peerAlias.js'
-import { isVoiceOrigin, unwrapVoiceText } from './voiceOrigin.js'
+import { isRemoteMic, isVoiceOrigin, unwrapVoiceText } from './voiceOrigin.js'
 import {
   noteSpoken as realNoteSpoken,
   setSpeechStartHandler,
@@ -213,7 +213,8 @@ export function wantsSpokenReply(text: string): boolean {
   return ACCENTED_Q.test(t) || PLAIN_Q_AT_START.test(t) || REQUEST_VERB.test(t)
 }
 
-type UserTurn = { origin: 'voice' | 'keyboard'; text: string }
+/** `remote`: a voice message from a remote mic (`movil`): its answer is heard on that device, never on the PC. */
+type UserTurn = { origin: 'voice' | 'keyboard'; text: string; remote?: boolean }
 
 /**
  * The human message a transcript entry carries, or null when the entry is not one
@@ -236,7 +237,10 @@ export function humanUserTurn(entry: Record<string, unknown>): UserTurn | null {
   }
   text = text.trim()
   if (!text || text.startsWith('<system-reminder>')) return null
-  return { origin: voice ? 'voice' : 'keyboard', text: voice ? unwrapVoiceText(text) : text }
+  if (!voice) return { origin: 'keyboard', text }
+  const turn: UserTurn = { origin: 'voice', text: unwrapVoiceText(text) }
+  if (isRemoteMic(origin.mic)) turn.remote = true
+  return turn
 }
 
 // ── streaming chunker (pure) ─────────────────────────────────────────────
@@ -469,7 +473,10 @@ export function createVoiceSpeaker(opts: VoiceSpeakerOptions = {}): VoiceSpeaker
   let voicePermit = false
   /** The last human message of the transcript came by voice. */
   let lastVoice = false
+  /** The last human message came by voice from a remote mic (the phone): it is answered there, the PC stays silent. */
+  let lastRemote = false
   const allowed = (): boolean => {
+    if (lastRemote) return false
     const m = mode()
     return m === 'siempre' || (m === 'voz' && lastVoice) || (m === 'preguntas' && voicePermit)
   }
@@ -544,8 +551,9 @@ export function createVoiceSpeaker(opts: VoiceSpeakerOptions = {}): VoiceSpeaker
       if (turn) {
         // Every human message renews the permission: a typed one after a voice one revokes it.
         lastVoice = turn.origin === 'voice'
+        lastRemote = turn.remote === true
         voicePermit = lastVoice && wantsSpokenReply(turn.text)
-        log(`[voice-speak] turno ${turn.origin}${voicePermit ? ' con pregunta' : ''}`)
+        log(`[voice-speak] turno ${turn.origin}${lastRemote ? ' remoto (no suena en el PC)' : voicePermit ? ' con pregunta' : ''}`)
         return 0
       }
       const blocks = assistantTextBlocks(entry)

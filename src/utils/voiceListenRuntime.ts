@@ -530,12 +530,13 @@ export function createVoiceListener(opts: VoiceListenOptions = {}): VoiceListene
       voiceTrace('ptt_begin', undefined, {})
       opts.onSpeechStart?.({ mic: PTT_MIC, barge: true, bargeReason: 'ptt' })
     },
-    onEnd(text) {
+    onEnd(text, mic) {
       const said = text.trim().slice(0, MAX_UTTERANCE_CHARS)
       if (!said) return false
-      voiceTrace('voice_utterance_recv', undefined, { chars: said.length, mic: PTT_MIC, fragments: null })
+      const from = mic ? sanitizeMic(mic) : PTT_MIC
+      voiceTrace('voice_utterance_recv', undefined, { chars: said.length, mic: from, fragments: null })
       utterances += 1
-      deliver(said, PTT_MIC)
+      deliver(said, from)
       return true
     },
     onClose() {

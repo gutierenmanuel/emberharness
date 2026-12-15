@@ -415,6 +415,30 @@ describe('modo voz: habla cada respuesta a un mensaje de voz', () => {
   })
 })
 
+describe('micrófono remoto (asistente del móvil): la respuesta no suena en el PC', () => {
+  const movil = (text: string) => ({ type: 'user', message: { content: text }, origin: { kind: 'voice', mic: 'movil' } })
+  const omi = (text: string) => ({ type: 'user', message: { content: text }, origin: { kind: 'voice', mic: 'dictado' } })
+  const answer = (id: string) => ({ type: 'assistant', uuid: `r-${id}`, message: { id: `y-${id}`, content: [{ type: 'text', text: 'Hecho.' }] } })
+  test('humanUserTurn marca el turno remoto', () => {
+    expect(humanUserTurn(movil('hola'))).toEqual({ origin: 'voice', text: 'hola', remote: true })
+  })
+  test('ni en modo voz ni en siempre habla la respuesta a un mensaje del móvil', () => {
+    for (const mode of ['voz', 'siempre'] as const) {
+      const f = fakes(true, mode)
+      f.speaker.onEntry(movil('¿qué hora es?'))
+      expect(f.speaker.onEntry(answer(`1${mode}`))).toBe(0)
+      expect(f.speaker.onDelta(`s${mode}`, 0, 'Son las cinco en punto de la tarde ya. ')).toBe(0)
+    }
+  })
+  test('el siguiente dictado del PC vuelve a hablar', () => {
+    const f = fakes(true, 'voz')
+    f.speaker.onEntry(movil('haz esto'))
+    expect(f.speaker.onEntry(answer('2'))).toBe(0)
+    f.speaker.onEntry(omi('y ahora esto'))
+    expect(f.speaker.onEntry(answer('3'))).toBe(1)
+  })
+})
+
 describe('modo preguntas: habla solo si se le pregunta por voz', () => {
   const voice = (text: string) => ({ type: 'user', message: { content: text }, origin: { kind: 'voice', mic: 'omi' } })
   const typed = (text: string) => ({ type: 'user', message: { content: text } })
