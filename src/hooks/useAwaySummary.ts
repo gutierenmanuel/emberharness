@@ -4,30 +4,34 @@ import {
   getTerminalFocusState,
   subscribeTerminalFocus,
 } from '../ink/terminal-focus-state.js'
-import { getFeatureValue_CACHED_MAY_BE_STALE } from '../services/analytics/growthbook.js'
 import { generateAwaySummary } from '../services/awaySummary.js'
+import { useAppState } from '../state/AppState.js'
 import type { Message } from '../types/message.js'
 import { createAwaySummaryMessage } from '../utils/messages.js'
+import {
+  hasRecapSinceLastUserPrompt,
+  isRecapEnabled,
+  recapIdleMs,
+  turnWarrantsRecap,
+} from '../utils/recap.js'
 
 const BLUR_DELAY_MS = 5 * 60_000
 
 type SetMessages = (updater: (prev: Message[]) => Message[]) => void
 
-function hasSummarySinceLastUserTurn(messages: readonly Message[]): boolean {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i]!
-    if (m.type === 'user' && !m.isMeta && !m.isCompactSummary) return false
-    if (m.type === 'system' && m.subtype === 'away_summary') return true
-  }
-  return false
-}
-
 /**
- * Appends a "while you were away" summary message after the terminal has been
- * blurred for 5 minutes. Fires only when (a) 5min since blur, (b) no turn in
- * progress, and (c) no existing away_summary since the last user message.
+ * Appends the "※ recap" system message (subtype `away_summary`; `useLogMessages`
+ * persists it in the transcript JSONL). Two triggers, one recap per user turn:
  *
- * Focus state 'unknown' (terminal doesn't support DECSET 1004) is a no-op.
+ *  1. Terminal blurred for 5 minutes (original Claude Code trigger). Focus state
+ *     'unknown' (no DECSET 1004 support) never fires it.
+ *  2. End of conversation: a turn with real work (see `turnWarrantsRecap`) ended
+ *     and the session stayed idle for `recapIdleMs()` (30 s, FNHARNESS_RECAP_IDLE_SECONDS).
+ *     Works in terminals without focus reporting.
+ *
+ * Both skip while a turn is running and when a recap already exists since the
+ * last real user prompt. Enabled by default; `recapEnabled: false` in
+ * settings.json or FNHARNESS_RECAP=0 turns it off.
  */
 export function useAwaySummary(
   messages: readonly Message[],
@@ -39,20 +43,18 @@ export function useAwaySummary(
   const messagesRef = useRef(messages)
   const isLoadingRef = useRef(isLoading)
   const pendingRef = useRef(false)
+  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const generateRef = useRef<(() => Promise<void>) | null>(null)
 
   messagesRef.current = messages
   isLoadingRef.current = isLoading
 
-  // 3P default: false
-  const gbEnabled = getFeatureValue_CACHED_MAY_BE_STALE(
-    'tengu_sedge_lantern',
-    false,
-  )
+  const enabled = isRecapEnabled(useAppState(s => s.settings.recapEnabled))
+  const wasLoadingRef = useRef(isLoading)
 
   useEffect(() => {
     if (!feature('AWAY_SUMMARY')) return
-    if (!gbEnabled) return
+    if (!enabled) return
 
     function clearTimer(): void {
       if (timerRef.current !== null) {
@@ -68,7 +70,7 @@ export function useAwaySummary(
 
     async function generate(): Promise<void> {
       pendingRef.current = false
-      if (hasSummarySinceLastUserTurn(messagesRef.current)) return
+      if (hasRecapSinceLastUserPrompt(messagesRef.current)) return
       abortInFlight()
       const controller = new AbortController()
       abortRef.current = controller
@@ -113,13 +115,46 @@ export function useAwaySummary(
       abortInFlight()
       generateRef.current = null
     }
-  }, [gbEnabled, setMessages])
+  }, [enabled, setMessages])
 
-  // Timer fired mid-turn → fire when turn ends (if still blurred)
+  // Timer fired mid-turn → fire when turn ends (if still blurred).
+  // A new turn starting cancels the end-of-conversation timer and any
+  // in-flight generation; a turn with real work ending arms it.
   useEffect(() => {
-    if (isLoading) return
-    if (!pendingRef.current) return
-    if (getTerminalFocusState() !== 'blurred') return
-    void generateRef.current?.()
-  }, [isLoading])
+    if (!feature('AWAY_SUMMARY')) return
+    if (!enabled) return
+    const wasLoading = wasLoadingRef.current
+    wasLoadingRef.current = isLoading
+
+    if (isLoading) {
+      if (idleTimerRef.current !== null) {
+        clearTimeout(idleTimerRef.current)
+        idleTimerRef.current = null
+      }
+      abortRef.current?.abort()
+      abortRef.current = null
+      return
+    }
+
+    if (pendingRef.current && getTerminalFocusState() === 'blurred') {
+      void generateRef.current?.()
+      return
+    }
+
+    // Only a turn that ended while this hook was mounted (not a resumed log).
+    if (!wasLoading) return
+    if (!turnWarrantsRecap(messagesRef.current)) return
+    idleTimerRef.current = setTimeout(() => {
+      idleTimerRef.current = null
+      if (isLoadingRef.current) return
+      if (!turnWarrantsRecap(messagesRef.current)) return
+      void generateRef.current?.()
+    }, recapIdleMs())
+    return () => {
+      if (idleTimerRef.current !== null) {
+        clearTimeout(idleTimerRef.current)
+        idleTimerRef.current = null
+      }
+    }
+  }, [isLoading, enabled])
 }

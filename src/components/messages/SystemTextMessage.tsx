@@ -80,7 +80,7 @@ export function SystemTextMessage(t0) {
     }
     let t3;
     if ($[7] !== message.content) {
-      t3 = <Text dimColor={true}>{message.content}</Text>;
+      t3 = <Text dimColor={true}>{"recap: "}{message.content}</Text>;
       $[7] = message.content;
       $[8] = t3;
     } else {

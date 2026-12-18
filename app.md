@@ -73,6 +73,23 @@ Un perfil agrupa system prompt, herramientas y contexto (CLAUDE.md, memoria, hoo
 
 Build: `PATH=$HOME/.bun/bin:$PATH bun run build` (genera `./cli`, ignorado por git).
 
+## Recap («※ recap: …»)
+
+Resumen de 1-3 frases (qué se está haciendo y el siguiente paso) que la TUI pinta bajo la conversación y que queda guardado en el transcript. Activo por defecto (feature `AWAY_SUMMARY` en los defaults de `scripts/build.ts`, sin la compuerta GrowthBook original).
+
+- **Disparadores** (`src/hooks/useAwaySummary.ts`, lógica pura en `src/utils/recap.ts`), como máximo un recap por prompt de la persona:
+  1. Fin de conversación: acaba un turno con trabajo real (≥2 llamadas a herramientas o ≥1200 caracteres de respuesta) y la sesión queda 30 s ociosa. Un turno trivial no genera recap. Un prompt nuevo cancela el temporizador y la generación en curso.
+  2. Terminal sin foco 5 min (el disparador original de Claude Code; requiere que el terminal informe del foco).
+- **Modelo y prompt**: `generateAwaySummary` (`src/services/awaySummary.ts`) con `getSmallFastModel()` de la cuenta activa, sin thinking ni herramientas, sobre los últimos 30 mensajes (+ memoria de sesión); responde en el idioma de la conversación. Mismo comando a demanda: `/recap`.
+- **Ajustes**: `recapEnabled: false` en settings.json o `FNHARNESS_RECAP=0` lo apagan (`FNHARNESS_RECAP=1` fuerza); `FNHARNESS_RECAP_IDLE_SECONDS` cambia los 30 s de silencio.
+- **Formato en el transcript** `~/.fnharness/projects/<slug>/<session_id>.jsonl`: una línea propia, estable, con `type:"system"` y `subtype:"away_summary"`; `content` es texto plano (sin «※» ni «recap:», eso lo pone la TUI). Para leerlo: la última línea con `subtype == "away_summary"`; el recap vigente de un turno es el que va después del último `user` real.
+
+```json
+{"parentUuid":"b5f11d77-bd7c-4c67-9aad-e9a03cf684e4","isSidechain":false,"type":"system","subtype":"away_summary","content":"Pruebas el recap de EmberHarness. Siguiente: revisar el transcript.","timestamp":"2026-12-18T16:59:52.741Z","uuid":"8a9f0abf-3f9d-4547-84c9-36df5d06775a","isMeta":false,"userType":"external","entrypoint":"cli","cwd":"/ruta/del/proyecto","sessionId":"be33f464-63de-42ea-99c1-77a76bcc35ea","version":"2.1.280","gitBranch":"master","slug":"curious-wandering-oasis"}
+```
+
+Tests: `src/utils/recap.test.ts` (unitarios) y `tests/e2e/recap.e2e.test.ts` (TUI real con backend falso).
+
 ## Tests
 
 - `bun run test:unit`: funciones puras y lógica de los módulos (`src/**/*.test.ts`, `scripts/*.test.ts`).
