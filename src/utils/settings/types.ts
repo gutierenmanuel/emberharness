@@ -681,6 +681,12 @@ export const SettingsSchema = lazySchema(() =>
         .describe(
           'Whether the PushNotification tool is available (default true). It sends a silent desktop notification through notify-send, or a notice in the terminal UI when there is none.',
         ),
+      recapEnabled: z
+        .boolean()
+        .optional()
+        .describe(
+          'Whether to show a one-line "※ recap" when a conversation ends (idle after a turn with real work) or when you come back after being away, and save it in the session transcript (default true). FNHARNESS_RECAP=0 also disables it.',
+        ),
       spinnerTipsEnabled: z
         .boolean()
         .optional()
