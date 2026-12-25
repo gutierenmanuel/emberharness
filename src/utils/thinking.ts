@@ -6,6 +6,7 @@ import { getCanonicalName } from './model/model.js'
 import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
 import { getAPIProvider } from './model/providers.js'
 import { getSettingsWithErrors } from './settings/settings.js'
+import { isModernOpusOrSonnet } from '../services/config/claudeModels.js'
 
 export type ThinkingConfig =
   | { type: 'adaptive' }
@@ -120,8 +121,7 @@ export function modelSupportsAdaptiveThinking(model: string): boolean {
   if (
     canonical.includes('opus-4-6') ||
     canonical.includes('sonnet-4-6') ||
-    canonical.includes('opus-5-5') ||
-    canonical.includes('sonnet-5-5')
+    isModernOpusOrSonnet(canonical)
   ) {
     return true
   }

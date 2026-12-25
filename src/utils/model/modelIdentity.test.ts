@@ -68,11 +68,11 @@ describe('ventana de contexto nativa', () => {
 describe('modelos Claude más recientes', () => {
   test('cada tier usa su versión más alta conocida', () => {
     const latest = getLatestClaudeModels()
-    expect(latest.sonnet.marketingName).toBe('Sonnet 5.5')
-    expect(latest.opus.marketingName).toBe('Opus 5.5')
+    expect(latest.sonnet.marketingName).toBe('Sonnet 5.6')
+    expect(latest.opus.marketingName).toBe('Opus 5.6')
     expect(latest.haiku.apiId).toBe('claude-haiku-5-5')
     const text = describeLatestClaudeModels()
-    expect(text).toContain("Sonnet 5.5: 'claude-sonnet-5-5'")
+    expect(text).toContain("Sonnet 5.6: 'claude-sonnet-5-6'")
     expect(text).not.toContain('4.5/4.6')
   })
 })

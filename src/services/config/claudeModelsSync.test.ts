@@ -10,6 +10,7 @@ const catalog = {
   'claude-opus-5-5': { release_date: '2026-09-22' },
   'claude-opus-5-6': {
     release_date: '2026-12-21',
+    knowledge: '2026-10',
     cost: { input: 4, output: 20, cache_read: 0.2, cache_write: 5 },
     limit: { context: 1000000, output: 128000 },
   },
@@ -33,6 +34,7 @@ describe('claudeModelsSync', () => {
       tier: 'opus',
       version: '5.6',
       apiId: 'claude-opus-5-6',
+      knowledgeCutoff: 'October 2026',
       contextWindow: 1000000,
       pricing: { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
     })

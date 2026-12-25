@@ -6,6 +6,7 @@ import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/grow
 import { getAPIProvider } from './model/providers.js'
 import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
 import { isEnvTruthy } from './envUtils.js'
+import { isModernOpusOrSonnet } from '../services/config/claudeModels.js'
 import { isMultimodelActive } from '../services/api/openai-compat/profiles.js'
 import type { EffortLevel } from 'src/entrypoints/sdk/runtimeTypes.js'
 
@@ -39,8 +40,7 @@ export function modelSupportsEffort(model: string): boolean {
   if (
     m.includes('opus-4-6') ||
     m.includes('sonnet-4-6') ||
-    m.includes('opus-5-5') ||
-    m.includes('sonnet-5-5')
+    isModernOpusOrSonnet(m)
   ) {
     return true
   }
