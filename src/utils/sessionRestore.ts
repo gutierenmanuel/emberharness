@@ -52,6 +52,7 @@ import {
   saveMode,
   saveWorktreeState,
 } from './sessionStorage.js'
+import { inheritCyber } from './cyberHistory.js'
 import { isTodoV2Enabled } from './tasks.js'
 import type { TodoList } from './todo/types.js'
 import { TodoListSchema } from './todo/types.js'
@@ -432,6 +433,7 @@ export async function processResumedConversation(
     }
   }
 
+  if (opts.forkSession) inheritCyber(result.sessionId, getSessionId())
   // Reuse the resumed session's ID unless --fork-session is specified
   if (!opts.forkSession) {
     const sid = opts.sessionIdOverride ?? result.sessionId

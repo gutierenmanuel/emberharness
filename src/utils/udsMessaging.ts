@@ -17,10 +17,12 @@ import { chmodSync, mkdirSync, unlinkSync } from 'fs'
 import { createServer, type Server, type Socket } from 'net'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { getSessionId } from '../bootstrap/state.js'
+import { getSessionId, onSessionRegenerate, onSessionSwitch } from '../bootstrap/state.js'
 import { getLastFocusInAt, getTerminalFocusState } from '../ink/terminal-focus-state.js'
 import { CROSS_SESSION_MESSAGE_TAG } from '../constants/xml.js'
+import { mirrorToCalling } from './callingMirror.js'
 import { registerCleanup } from './cleanupRegistry.js'
+import { rememberIfCyberProcess } from './cyberHistory.js'
 import { logForDebugging } from './debug.js'
 import { getCwd } from './cwd.js'
 import { errorMessage } from './errors.js'
@@ -268,6 +270,7 @@ function handleConnection(conn: Socket): void {
     try {
       deliverInboundMessage(parsed)
       recordInbound(parsed)
+      void mirrorToCalling(parsed, { pid: process.pid, sessionId: getSessionId(), name: process.env.CLAUDE_CODE_SESSION_NAME })
       reply({ ok: true })
     } catch (e) {
       reply({ ok: false, error: errorMessage(e) })
@@ -286,6 +289,9 @@ export async function startUdsMessaging(
   { isExplicit }: { isExplicit: boolean },
 ): Promise<void> {
   if (process.platform === 'win32' || server) return
+  rememberIfCyberProcess(getSessionId())
+  onSessionSwitch(rememberIfCyberProcess)
+  onSessionRegenerate(rememberIfCyberProcess)
   const inherited = process.env.CLAUDE_CODE_MESSAGING_SOCKET
   if (inherited && inherited !== path) {
     parentSocketPath = inherited

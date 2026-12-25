@@ -6,6 +6,7 @@ import {
   appendPeerLog,
   channelFor,
   formatPeerLog,
+  isCyberSession,
   readPeerLog,
   visibleChannels,
   type PeerLogEntry,
@@ -35,6 +36,11 @@ describe('canales', () => {
     expect(visibleChannels(true, 'cyber')).toEqual(['cyber'])
     expect(visibleChannels(true, 'normal')).toEqual(['normal'])
   })
+})
+
+test('CLAUDE_CYBER: todo lo que no sea vacío ni 0', () => {
+  for (const v of ['1', 'true', 'yes', '2']) expect(isCyberSession({ CLAUDE_CYBER: v })).toBe(true)
+  for (const v of [undefined, '', '0']) expect(isCyberSession({ CLAUDE_CYBER: v })).toBe(false)
 })
 
 describe('historial en disco', () => {

@@ -1,7 +1,8 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { mkdtempSync } from 'fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import { getSessionId } from '../bootstrap/state.js'
 import { getDefaultAppState } from '../state/AppStateStore.js'
 import { createStore } from '../state/store.js'
 import { externalDictation } from './externalDictation.js'
@@ -195,6 +196,68 @@ describe('UDS inbox round trip', () => {
       if (prevCfg === undefined) delete process.env.CLAUDE_CONFIG_DIR
       else process.env.CLAUDE_CONFIG_DIR = prevCfg
       if (prevCyber !== undefined) process.env.CLAUDE_CYBER = prevCyber
+    }
+  })
+
+  test('a calling llega el mensaje normal y ninguno cyber, aunque todos se entreguen', async () => {
+    const path = getUdsMessagingSocketPath()!
+    const run = join(dir, 'run')
+    const marks = join(run, 'fnharness-cyber-sessions')
+    mkdirSync(marks, { recursive: true })
+    const got: string[] = []
+    const srv = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      fetch: async r => {
+        got.push(((await r.json()) as { texto: string }).texto)
+        return new Response('{}')
+      },
+    })
+    const keys = ['FNHARNESS_CALLING_URL', 'XDG_RUNTIME_DIR', 'XDG_STATE_HOME', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CYBER'] as const
+    const saved = keys.map(k => process.env[k])
+    process.env.FNHARNESS_CALLING_URL = `http://127.0.0.1:${srv.port}`
+    process.env.XDG_RUNTIME_DIR = run
+    process.env.XDG_STATE_HOME = join(dir, 'state')
+    mkdirSync(join(dir, 'state', 'fnharness-cyber-ever'), { recursive: true })
+    writeFileSync(join(dir, 'state', 'fnharness-cyber-ever', '.listo'), '')
+    process.env.CLAUDE_CONFIG_DIR = join(dir, 'cfg-calling')
+    delete process.env.CLAUDE_CYBER
+    const send = (payload: object) =>
+      new Promise<unknown>((resolve, reject) => {
+        const conn = require('net').createConnection(path)
+        let buf = ''
+        conn.on('connect', () => conn.write(JSON.stringify({ type: 'message', pid: 1, sessionId: 'otra-1', cyber: false, ...payload }) + '\n'))
+        conn.on('data', (c: Buffer) => (buf += c.toString()))
+        conn.on('end', () => resolve(JSON.parse(buf)))
+        conn.on('error', reject)
+      })
+    // Marca, mensaje, /cyber off y otro mensaje: ninguno de los dos puede salir.
+    const withMark = async (id: string, text: string, payload: object = {}) => {
+      writeFileSync(join(marks, id), '')
+      expect(await send({ text, ...payload })).toEqual({ ok: true })
+      rmSync(join(marks, id))
+      expect(await send({ text: `${text}, ya en off`, ...payload })).toEqual({ ok: true })
+    }
+    try {
+      expect(await send({ text: 'emisor con CLAUDE_CYBER', cyber: true })).toEqual({ ok: true })
+      await withMark('fue-cyber', 'emisor con /cyber on', { sessionId: 'fue-cyber' })
+      await withMark(getSessionId(), 'receptor con /cyber on')
+      rmSync(join(dir, 'state', 'fnharness-cyber-ever', getSessionId())) // el receptor vuelve a ser normal
+      process.env.CLAUDE_CYBER = '1'
+      expect(await send({ text: 'receptor con CLAUDE_CYBER' })).toEqual({ ok: true })
+      delete process.env.CLAUDE_CYBER
+      expect(await send({ text: 'normal' })).toEqual({ ok: true })
+      // El normal es el último: si alguno anterior hubiera salido, ya estaría aquí.
+      for (let i = 0; i < 100 && got.length === 0; i++) await Bun.sleep(20)
+      await Bun.sleep(100)
+      expect(got).toEqual(['normal'])
+    } finally {
+      srv.stop(true)
+      clearCommandQueue()
+      keys.forEach((k, i) => {
+        if (saved[i] === undefined) delete process.env[k]
+        else process.env[k] = saved[i]
+      })
     }
   })
 })

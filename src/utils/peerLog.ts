@@ -7,7 +7,7 @@
  *
  *   - `normal.jsonl`: conversaciones entre sesiones normales.
  *   - `cyber.jsonl`: toda conversación en la que participa al menos una sesión cyber
- *     (arrancada con `CLAUDE_CYBER=1`). Un mensaje cyber nunca cae en el canal normal.
+ *     (arrancada con `CLAUDE_CYBER` puesto a algo que no sea 0). Un mensaje cyber nunca cae en el canal normal.
  *
  * Quién puede leer qué: una sesión normal solo lee `normal.jsonl` y nunca abre el
  * fichero cyber; una sesión cyber lee los dos (o solo uno, con `scope`).
@@ -52,7 +52,7 @@ const TAIL_BYTES = 512 * 1024
 const MAX_TEXT_CHARS = 20_000
 
 export function isCyberSession(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.CLAUDE_CYBER === '1'
+  return !!env.CLAUDE_CYBER && env.CLAUDE_CYBER !== '0'
 }
 
 /** Canal de una conversación: cyber en cuanto uno de los dos extremos lo es. */

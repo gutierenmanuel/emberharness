@@ -20,6 +20,7 @@ import {
   saveCustomTitle,
   searchSessionsByCustomTitle,
 } from '../../utils/sessionStorage.js'
+import { inheritCyber } from '../../utils/cyberHistory.js'
 import { jsonStringify } from '../../utils/slowOperations.js'
 import { escapeRegExp } from '../../utils/stringUtils.js'
 
@@ -67,6 +68,7 @@ async function createFork(customTitle?: string): Promise<{
 }> {
   const forkSessionId = randomUUID() as UUID
   const originalSessionId = getSessionId()
+  inheritCyber(originalSessionId, forkSessionId)
   const projectDir = getProjectDir(getOriginalCwd())
   const forkSessionPath = getTranscriptPathForSession(forkSessionId)
   const currentTranscriptPath = getTranscriptPath()
