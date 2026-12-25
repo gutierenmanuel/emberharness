@@ -7,6 +7,7 @@ import {
   claudeAliasName,
   claudePrices,
   getClaudeModels,
+  isModernOpusOrSonnet,
   mergeClaudeModels,
   parsePrices,
   resetClaudeModelsForTesting,
@@ -21,12 +22,12 @@ afterEach(() => {
 })
 
 describe('defaults', () => {
-  test('los alias apuntan a los modelos 5.5', () => {
+  test('los alias apuntan a los modelos 5.6', () => {
     process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'fnh-cm-'))
-    expect(claudeAliasApiId('sonnet')).toBe('claude-sonnet-5-5')
-    expect(claudeAliasApiId('opus')).toBe('claude-opus-5-5')
+    expect(claudeAliasApiId('sonnet')).toBe('claude-sonnet-5-6')
+    expect(claudeAliasApiId('opus')).toBe('claude-opus-5-6')
     expect(claudeAliasApiId('haiku')).toBe('claude-haiku-5-5')
-    expect(claudeAliasName('opus')).toBe('Opus 5.5')
+    expect(claudeAliasName('opus')).toBe('Opus 5.6')
   })
 
   test('tarifas por modelo y modo rápido de Opus 4.6', () => {
@@ -51,7 +52,7 @@ describe('mergeClaudeModels', () => {
       },
     })
     expect(merged.aliases.sonnet).toBe('claude-sonnet-6-0')
-    expect(merged.aliases.opus).toBe('claude-opus-5-5')
+    expect(merged.aliases.opus).toBe('claude-opus-5-6')
     const p = merged.models['claude-sonnet-6-0']!.pricing!
     expect([p.inputTokens, p.outputTokens, p.promptCacheWriteTokens, p.promptCacheReadTokens]).toEqual([4, 20, 5, 0.4])
   })
@@ -67,7 +68,7 @@ describe('mergeClaudeModels', () => {
   test('entradas inválidas se ignoran; un JSON que no es objeto lanza', () => {
     process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'fnh-cm-'))
     const merged = mergeClaudeModels(base(), { aliases: { opus: 5 }, models: { x: 'texto' }, picker: [{ alias: 'nada' }] })
-    expect(merged.aliases.opus).toBe('claude-opus-5-5')
+    expect(merged.aliases.opus).toBe('claude-opus-5-6')
     expect(merged.models.x).toBeUndefined()
     expect(merged.picker).toEqual([])
     expect(() => mergeClaudeModels(base(), [])).toThrow()
@@ -83,9 +84,20 @@ describe('hot reload desde el fichero de usuario', () => {
   test('claude-models.json cambia el alias en caliente', () => {
     const dir = mkdtempSync(join(tmpdir(), 'fnh-cm-'))
     process.env.CLAUDE_CONFIG_DIR = dir
-    expect(claudeAliasApiId('sonnet')).toBe('claude-sonnet-5-5')
+    expect(claudeAliasApiId('sonnet')).toBe('claude-sonnet-5-6')
     writeFileSync(join(dir, 'claude-models.json'), JSON.stringify({ aliases: { sonnet: 'claude-sonnet-4-6' } }))
     resetClaudeModelsForTesting() // equivale a que haya pasado el intervalo de comprobación
     expect(claudeAliasApiId('sonnet')).toBe('claude-sonnet-4-6')
+  })
+})
+
+describe('isModernOpusOrSonnet', () => {
+  test('Opus y Sonnet de la generación 5 en adelante; nunca Haiku, Fable ni 4.x', () => {
+    for (const m of ['claude-opus-5-6', 'claude-sonnet-5-5', 'claude-sonnet-6', 'claude-opus-5-6[1m]']) {
+      expect(isModernOpusOrSonnet(m)).toBe(true)
+    }
+    for (const m of ['claude-opus-4-6', 'claude-haiku-5-5', 'claude-fable-5-2', 'gpt-5']) {
+      expect(isModernOpusOrSonnet(m)).toBe(false)
+    }
   })
 })

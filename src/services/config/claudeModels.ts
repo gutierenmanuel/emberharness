@@ -199,6 +199,16 @@ export function claudeApiId(m: ClaudeModelData): string {
   return m.apiId ?? m.id
 }
 
+/**
+ * Opus or Sonnet of generation 5 or later (`claude-opus-5-6`, `claude-sonnet-6`):
+ * the models with adaptive thinking and effort. Lets models added at runtime by
+ * the daily refresh keep those capabilities without a code change.
+ */
+export function isModernOpusOrSonnet(model: string): boolean {
+  const m = /claude-(opus|sonnet)-(\d+)/.exec(model)
+  return !!m && Number(m[2]) >= 5
+}
+
 /** Model the family alias points at, e.g. `opus` to `claude-opus-5-5`; undefined when unset. */
 export function claudeAliasModel(tier: ClaudeTier): ClaudeModelData | undefined {
   const cfg = getClaudeModels()

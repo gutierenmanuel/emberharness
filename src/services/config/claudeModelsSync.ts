@@ -32,6 +32,15 @@ function versionLabel(p: ParsedClaudeId, id: string): string {
   return p.family === 'fable' ? `${base} Fable` : base
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+
+/** Pure: models.dev `knowledge` (`2026-10`) → `October 2026`, the format the system prompt uses. */
+export function knowledgeLabel(v: unknown): string | undefined {
+  const m = typeof v === 'string' ? /^(\d{4})-(\d{2})/.exec(v) : null
+  const month = m ? MONTHS[Number(m[2]) - 1] : undefined
+  return m && month ? `${month} ${m[1]}` : undefined
+}
+
 /** Pure: one models.dev Anthropic entry in the shape `claude-models.json` reads. */
 export function entryFromCatalog(id: string, raw: unknown): Json | null {
   const p = parseClaudeId(id)
@@ -43,6 +52,8 @@ export function entryFromCatalog(id: string, raw: unknown): Json | null {
     version: versionLabel(p, id),
     apiId: id,
   }
+  const cutoff = knowledgeLabel(raw.knowledge)
+  if (cutoff) entry.knowledgeCutoff = cutoff
   if (typeof limit.context === 'number' && limit.context > 0) entry.contextWindow = limit.context
   if (typeof cost.input === 'number' && typeof cost.output === 'number') {
     const pricing: Json = { input: cost.input, output: cost.output }

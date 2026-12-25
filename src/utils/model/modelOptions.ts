@@ -35,6 +35,7 @@ import {
   claudeAliasModel,
   claudeAliasName,
   claudePrices,
+  isModernOpusOrSonnet,
   getClaudeModels,
   type ClaudeTier,
 } from '../../services/config/claudeModels.js'
@@ -281,8 +282,8 @@ function getGpt54MiniOption(): ModelOption {
 function getMaxOpusOption(fastMode = false): ModelOption {
   return {
     value: 'opus',
-    label: 'Opus 5.5',
-    description: `Opus 5.5 · Most capable for complex work${fastMode ? getOpus46PricingSuffix(true) : ''}`,
+    label: claudeAliasName('opus'),
+    description: `${claudeAliasName('opus')} · Most capable for complex work${fastMode ? getOpus46PricingSuffix(true) : ''}`,
   }
 }
 
@@ -309,9 +310,9 @@ function getMergedOpus1MOption(fastMode = false): ModelOption {
   const is3P = getAPIProvider() !== 'firstParty'
   return {
     value: is3P ? getModelStrings().opus46 + '[1m]' : 'opus[1m]',
-    label: is3P ? 'Opus (1M context)' : 'Opus 5.5',
-    description: `${is3P ? 'Opus 4.6' : 'Opus 5.5'} with 1M context · Most capable for complex work${!is3P && fastMode ? getOpus46PricingSuffix(fastMode) : ''}`,
-    descriptionForModel: `${is3P ? 'Opus 4.6' : 'Opus 5.5'} with 1M context - most capable for complex work`,
+    label: is3P ? 'Opus (1M context)' : claudeAliasName('opus'),
+    description: `${is3P ? 'Opus 4.6' : claudeAliasName('opus')} with 1M context · Most capable for complex work${!is3P && fastMode ? getOpus46PricingSuffix(fastMode) : ''}`,
+    descriptionForModel: `${is3P ? 'Opus 4.6' : claudeAliasName('opus')} with 1M context - most capable for complex work`,
   }
 }
 
@@ -325,7 +326,7 @@ function getOpusPlanOption(): ModelOption {
   return {
     value: 'opusplan',
     label: 'Opus Plan Mode',
-    description: 'Use Opus 5.5 in plan mode, Sonnet 5.5 otherwise',
+    description: `Use ${claudeAliasName('opus')} in plan mode, ${claudeAliasName('sonnet')} otherwise`,
   }
 }
 
@@ -423,7 +424,7 @@ function getModelFamilyInfo(
 
   // Sonnet family
   if (
-    canonical.includes('claude-sonnet-5-5') ||
+    isModernOpusOrSonnet(canonical) && canonical.includes('sonnet') ||
     canonical.includes('claude-sonnet-4-6') ||
     canonical.includes('claude-sonnet-4-5') ||
     canonical.includes('claude-sonnet-4-') ||
@@ -437,7 +438,7 @@ function getModelFamilyInfo(
   }
 
   // Opus family
-  if (canonical.includes('claude-opus-5-5') || canonical.includes('claude-opus-4')) {
+  if ((isModernOpusOrSonnet(canonical) && canonical.includes('opus')) || canonical.includes('claude-opus-4')) {
     const currentName = getMarketingNameForModel(getDefaultOpusModel())
     if (currentName) {
       return { alias: 'Opus', currentVersionName: currentName }
