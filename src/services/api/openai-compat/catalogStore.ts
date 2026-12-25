@@ -78,17 +78,27 @@ export async function refreshCatalog(
       signal: AbortSignal.timeout(20_000),
     })
     if (!res.ok) return false
-    const trimmed = trimCatalog(await res.json())
-    if (Object.keys(trimmed).length === 0) return false
-    mkdirSync(dirname(path), { recursive: true })
-    const tmp = `${path}.${process.pid}.tmp`
-    writeFileSync(tmp, JSON.stringify({ fetchedAt: now, catalog: trimmed } satisfies CacheFile))
-    renameSync(tmp, path) // atomic: several sessions may refresh at once
-    resetCatalogMemo()
-    return true
+    return writeCatalogCache(path, await res.json(), now) > 0
   } catch {
     return false
   }
+}
+
+/**
+ * Trims a raw models.dev catalog and writes it as the disk cache (atomic:
+ * several sessions may refresh at once). Returns the number of providers
+ * written; 0 means the catalog was empty and nothing was written.
+ */
+export function writeCatalogCache(path: string, raw: unknown, now = Date.now()): number {
+  const trimmed = trimCatalog(raw)
+  const providers = Object.keys(trimmed).length
+  if (providers === 0) return 0
+  mkdirSync(dirname(path), { recursive: true })
+  const tmp = `${path}.${process.pid}.tmp`
+  writeFileSync(tmp, JSON.stringify({ fetchedAt: now, catalog: trimmed } satisfies CacheFile))
+  renameSync(tmp, path)
+  resetCatalogMemo()
+  return providers
 }
 
 /** Fire-and-forget refresh; never blocks startup. */
