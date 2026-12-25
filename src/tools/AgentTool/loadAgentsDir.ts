@@ -91,7 +91,9 @@ const AgentJsonSchema = lazySchema(() =>
     initialPrompt: z.string().optional(),
     memory: z.enum(['user', 'project', 'local']).optional(),
     background: z.boolean().optional(),
-    omitClaudeMd: z.boolean().optional(),
+    // A bad value must not discard every agent in the JSON: it is reported by
+    // getAgentsJsonProblems and ignored.
+    omitClaudeMd: z.boolean().optional().catch(undefined),
     isolation: (process.env.USER_TYPE === 'ant'
       ? z.enum(['worktree', 'remote'])
       : z.enum(['worktree'])
@@ -340,6 +342,9 @@ export const getAgentDefinitionsWithOverrides = memoize(
             })
             return null
           }
+          for (const error of getOmitClaudeMdProblems(frontmatter, 'markdown')) {
+            failedFiles.push({ path: filePath, error })
+          }
           return agent
         })
         .filter(agent => agent !== null)
@@ -520,6 +525,42 @@ export function parseAgentFromJson(
 }
 
 /**
+ * Mistakes in `omitClaudeMd` that would otherwise leave an agent loading
+ * everything without a word: a non-boolean value or a misspelled key.
+ */
+function getOmitClaudeMdProblems(
+  fields: Record<string, unknown>,
+  format: 'markdown' | 'json',
+): string[] {
+  const valid: unknown[] =
+    format === 'markdown' ? [true, false, 'true', 'false'] : [true, false]
+  return Object.entries(fields).flatMap(([key, value]) => {
+    if (key.toLowerCase().replace(/[-_]/g, '') !== 'omitclaudemd') return []
+    if (key !== 'omitClaudeMd') {
+      return [`unknown field '${key}', did you mean 'omitClaudeMd'? Ignored.`]
+    }
+    if (value === undefined || valid.includes(value)) return []
+    return [
+      `invalid omitClaudeMd value ${JSON.stringify(value)}: must be true or false. Ignored.`,
+    ]
+  })
+}
+
+/** The same mistakes in `--agents` JSON, shaped like `failedFiles`. */
+export function getAgentsJsonProblems(
+  agentsJson: unknown,
+): Array<{ path: string; error: string }> {
+  if (!agentsJson || typeof agentsJson !== 'object') return []
+  return Object.entries(agentsJson).flatMap(([name, def]) =>
+    def && typeof def === 'object'
+      ? getOmitClaudeMdProblems(def as Record<string, unknown>, 'json').map(
+          error => ({ path: `--agents (${name})`, error }),
+        )
+      : [],
+  )
+}
+
+/**
  * Parses multiple agents from a JSON object
  */
 export function parseAgentsFromJson(
@@ -597,16 +638,8 @@ export function parseAgentFromMarkdown(
     // Parse omitClaudeMd flag
     const omitClaudeMdRaw = frontmatter['omitClaudeMd']
 
-    if (
-      omitClaudeMdRaw !== undefined &&
-      omitClaudeMdRaw !== 'true' &&
-      omitClaudeMdRaw !== 'false' &&
-      omitClaudeMdRaw !== true &&
-      omitClaudeMdRaw !== false
-    ) {
-      logForDebugging(
-        `Agent file ${filePath} has invalid omitClaudeMd value '${omitClaudeMdRaw}'. Must be 'true', 'false', or omitted.`,
-      )
+    for (const problem of getOmitClaudeMdProblems(frontmatter, 'markdown')) {
+      logForDebugging(`Agent file ${filePath}: ${problem}`)
     }
 
     const omitClaudeMd =

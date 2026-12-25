@@ -740,6 +740,10 @@ async function* runAgentInner({
     options: agentOptions,
     agentId,
     agentType: agentDefinition.agentType,
+    // Explore and Plan keep attaching rules on read, as before
+    omitClaudeMd: Boolean(
+      shouldOmitClaudeMd && agentDefinition.source !== 'built-in',
+    ),
     messages: initialMessages,
     readFileState: agentReadFileState,
     abortController: agentAbortController,

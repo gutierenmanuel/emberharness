@@ -258,6 +258,8 @@ export function extractResultText(
  * - Explicitly opt-in to sharing specific callbacks (for interactive subagents)
  */
 export type SubagentContextOverrides = {
+  /** Override the light-agent flag (default: inherit the parent's) */
+  omitClaudeMd?: boolean
   /** Override the options object (e.g., custom tools, model) */
   options?: ToolUseContext['options']
   /** Override the agentId (for subagents with their own ID) */
@@ -380,6 +382,7 @@ export function createSubagentContext(
       overrides?.readFileState ?? parentContext.readFileState,
     ),
     nestedMemoryAttachmentTriggers: new Set<string>(),
+    omitClaudeMd: overrides?.omitClaudeMd ?? parentContext.omitClaudeMd,
     loadedNestedMemoryPaths: new Set<string>(),
     // Shared with the parent: display dedup of "Loaded <path>" lines.
     displayedNestedMemoryPaths: parentContext.displayedNestedMemoryPaths,
