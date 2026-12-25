@@ -9,6 +9,8 @@
  * import from here (QueryEngine.ts, cli/print.ts).
  */
 
+import { getMainThreadAgentType } from '../bootstrap/state.js'
+import { isLightAgent, slimContext } from '../tools/AgentTool/lightAgent.js'
 import type { Command } from '../commands.js'
 import { getSystemPrompt } from '../constants/prompts.js'
 import { getSystemContext, getUserContext } from '../context.js'
@@ -47,12 +49,15 @@ export async function fetchSystemPromptParts({
   additionalWorkingDirectories,
   mcpClients,
   customSystemPrompt,
+  omitClaudeMd,
 }: {
   tools: Tools
   mainLoopModel: string
   additionalWorkingDirectories: string[]
   mcpClients: MCPServerConnection[]
   customSystemPrompt: string | undefined
+  /** The main thread is a light agent: no claudeMd, no gitStatus */
+  omitClaudeMd?: boolean
 }): Promise<{
   defaultSystemPrompt: string[]
   userContext: { [k: string]: string }
@@ -70,7 +75,16 @@ export async function fetchSystemPromptParts({
     getUserContext(),
     customSystemPrompt !== undefined ? Promise.resolve({}) : getSystemContext(),
   ])
-  return { defaultSystemPrompt, userContext, systemContext }
+  const [slimUser, slimSystem] = slimContext(
+    omitClaudeMd,
+    userContext,
+    systemContext,
+  )
+  return {
+    defaultSystemPrompt,
+    userContext: slimUser,
+    systemContext: slimSystem,
+  }
 }
 
 /**
@@ -122,6 +136,9 @@ export async function buildSideQuestionFallbackParams({
       ),
       mcpClients,
       customSystemPrompt,
+      omitClaudeMd: isLightAgent(
+        agents.find(a => a.agentType === getMainThreadAgentType()),
+      ),
     })
 
   const systemPrompt = asSystemPrompt([
@@ -140,6 +157,9 @@ export async function buildSideQuestionFallbackParams({
       : messages
 
   const toolUseContext: ToolUseContext = {
+    omitClaudeMd: isLightAgent(
+      agents.find(a => a.agentType === getMainThreadAgentType()),
+    ),
     options: {
       commands,
       debug: false,

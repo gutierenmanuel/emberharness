@@ -1,4 +1,5 @@
 import { feature } from 'bun:bundle'
+import { slimContext } from '../../tools/AgentTool/lightAgent.js'
 import chalk from 'chalk'
 import { markPostCompaction } from 'src/bootstrap/state.js'
 import { getSystemPrompt } from '../../constants/prompts.js'
@@ -273,10 +274,10 @@ async function getCacheSharingParams(
     defaultSystemPrompt: defaultSysPrompt,
     appendSystemPrompt: context.options.appendSystemPrompt,
   })
-  const [userContext, systemContext] = await Promise.all([
-    getUserContext(),
-    getSystemContext(),
-  ])
+  const [userContext, systemContext] = slimContext(
+    context.omitClaudeMd,
+    ...(await Promise.all([getUserContext(), getSystemContext()])),
+  )
   return {
     systemPrompt,
     userContext,

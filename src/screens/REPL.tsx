@@ -1,5 +1,6 @@
 import { c as _c } from "react/compiler-runtime";
 // biome-ignore-all assist/source/organizeImports: ANT-ONLY import markers must not be reordered
+import { isLightAgent, slimContext } from '../tools/AgentTool/lightAgent.js';
 import { useMockState } from '../dev/mocks.js';
 import { feature } from 'bun:bundle';
 import { spawnSync } from 'child_process';
@@ -2527,6 +2528,7 @@ export function REPL({
       onChangeDynamicMcpConfig,
       onInstallIDEExtension: setIDEToInstallExtension,
       nestedMemoryAttachmentTriggers: new Set<string>(),
+      omitClaudeMd: isLightAgent(mainThreadAgentDefinition),
       loadedNestedMemoryPaths: loadedNestedMemoryPathsRef.current,
       displayedNestedMemoryPaths: displayedNestedMemoryPathsRef.current,
       dynamicSkillDirTriggers: new Set<string>(),
@@ -2582,7 +2584,8 @@ export function REPL({
     const removedNotifications = removeByFilter(cmd => cmd.mode === 'task-notification');
     void (async () => {
       const toolUseContext = getToolUseContext(messagesRef.current, [], new AbortController(), mainLoopModel);
-      const [defaultSystemPrompt, userContext, systemContext] = await Promise.all([getSystemPrompt(toolUseContext.options.tools, mainLoopModel, Array.from(toolPermissionContext.additionalWorkingDirectories.keys()), toolUseContext.options.mcpClients), getUserContext(), getSystemContext()]);
+      const [defaultSystemPrompt, fullUserContext, fullSystemContext] = await Promise.all([getSystemPrompt(toolUseContext.options.tools, mainLoopModel, Array.from(toolPermissionContext.additionalWorkingDirectories.keys()), toolUseContext.options.mcpClients), getUserContext(), getSystemContext()]);
+      const [userContext, systemContext] = slimContext(toolUseContext.omitClaudeMd, fullUserContext, fullSystemContext);
       const perfilPrompts = effectiveSystemPrompts({
         customSystemPrompt,
         appendSystemPrompt
@@ -2822,11 +2825,12 @@ export function REPL({
       });
     }
     queryCheckpoint('query_context_loading_start');
-    const [,, defaultSystemPrompt, baseUserContext, systemContext] = await Promise.all([
+    const [,, defaultSystemPrompt, fullUserContext, fullSystemContext] = await Promise.all([
     // IMPORTANT: do this after setMessages() above, to avoid UI jank
     checkAndDisableBypassPermissionsIfNeeded(toolPermissionContext, setAppState),
     // Gated on TRANSCRIPT_CLASSIFIER so GrowthBook kill switch runs wherever auto mode is built in
     feature('TRANSCRIPT_CLASSIFIER') ? checkAndDisableAutoModeIfNeeded(toolPermissionContext, setAppState, store.getState().fastMode) : undefined, getSystemPrompt(freshTools, mainLoopModelParam, Array.from(toolPermissionContext.additionalWorkingDirectories.keys()), freshMcpClients), getUserContext(), getSystemContext()]);
+    const [baseUserContext, systemContext] = slimContext(toolUseContext.omitClaudeMd, fullUserContext, fullSystemContext);
     const userContext = {
       ...baseUserContext,
       ...getCoordinatorUserContext(freshMcpClients, isScratchpadEnabled() ? getScratchpadDir() : undefined),
@@ -5044,7 +5048,7 @@ export function REPL({
               defaultSystemPrompt: defaultSysPrompt,
               appendSystemPrompt: context.options.appendSystemPrompt
             });
-            const [userContext, systemContext] = await Promise.all([getUserContext(), getSystemContext()]);
+            const [userContext, systemContext] = slimContext(context.omitClaudeMd, ...(await Promise.all([getUserContext(), getSystemContext()])));
             const result = await partialCompactConversation(compactMessages, messageIndex, context, {
               systemPrompt,
               userContext,
