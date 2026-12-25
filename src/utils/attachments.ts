@@ -1793,6 +1793,7 @@ export function memoryFilesToAttachments(
         offset: undefined,
         limit: undefined,
         isPartialView: memoryFile.contentDiffersFromDisk,
+        fromMemory: true,
       })
 
 

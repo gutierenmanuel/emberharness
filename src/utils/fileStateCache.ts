@@ -12,6 +12,9 @@ export type FileState = {
   // Edit/Write must require an explicit Read first. `content` here holds the
   // RAW disk bytes (for getChangedFiles diffing), not what the model saw.
   isPartialView?: boolean
+  // True when the entry holds CLAUDE.md or a rule injected automatically, not
+  // read by a tool. Light agents do not restore these after compacting.
+  fromMemory?: boolean
 }
 
 // Default max entries for read file state caches

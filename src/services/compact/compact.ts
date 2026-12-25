@@ -1413,7 +1413,10 @@ async function streamCompactSummary({
  * @returns Array of attachment messages for the most recently accessed files that fit within token budget
  */
 export async function createPostCompactFileAttachments(
-  readFileState: Record<string, { content: string; timestamp: number }>,
+  readFileState: Record<
+    string,
+    { content: string; timestamp: number; fromMemory?: boolean }
+  >,
   toolUseContext: ToolUseContext,
   maxFiles: number,
   preservedMessages: Message[] = [],
@@ -1423,6 +1426,8 @@ export async function createPostCompactFileAttachments(
     .map(([filename, state]) => ({ filename, ...state }))
     .filter(
       file =>
+        // A light agent must not get back the rules it never received
+        !(toolUseContext.omitClaudeMd && file.fromMemory) &&
         !shouldExcludeFromPostCompactRestore(
           file.filename,
           toolUseContext.agentId,

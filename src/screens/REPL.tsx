@@ -3895,7 +3895,8 @@ export function REPL({
         timestamp: Date.now(),
         offset: undefined,
         limit: undefined,
-        isPartialView: file.contentDiffersFromDisk
+        isPartialView: file.contentDiffersFromDisk,
+        fromMemory: true
       });
     }
 
