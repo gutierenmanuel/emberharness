@@ -432,9 +432,11 @@ async function* runAgentInner({
   // Saves ~1-3 Gtok/week fleet-wide.
   const { gitStatus: _omittedGitStatus, ...systemContextNoGit } =
     baseSystemContext
+  // Agents with omitClaudeMd are light ones: they drop gitStatus too.
   const resolvedSystemContext =
     agentDefinition.agentType === 'Explore' ||
-    agentDefinition.agentType === 'Plan'
+    agentDefinition.agentType === 'Plan' ||
+    (shouldOmitClaudeMd && !override?.systemContext)
       ? systemContextNoGit
       : baseSystemContext
 

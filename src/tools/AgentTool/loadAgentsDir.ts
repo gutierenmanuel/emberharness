@@ -91,6 +91,7 @@ const AgentJsonSchema = lazySchema(() =>
     initialPrompt: z.string().optional(),
     memory: z.enum(['user', 'project', 'local']).optional(),
     background: z.boolean().optional(),
+    omitClaudeMd: z.boolean().optional(),
     isolation: (process.env.USER_TYPE === 'ant'
       ? z.enum(['worktree', 'remote'])
       : z.enum(['worktree'])
@@ -125,7 +126,9 @@ export type BaseAgentDefinition = {
   memory?: AgentMemoryScope // Persistent memory scope
   isolation?: 'worktree' | 'remote' // Run in an isolated git worktree, or remotely in CCR (ant-only)
   pendingSnapshotUpdate?: { snapshotTimestamp: string }
-  /** Omit CLAUDE.md hierarchy from the agent's userContext. Read-only agents
+  /** Omit CLAUDE.md hierarchy from the agent's userContext and the parent's
+   * gitStatus from its systemContext. Custom agents set it with
+   * `omitClaudeMd: true` in Markdown frontmatter or JSON. Read-only agents
    * (Explore, Plan) don't need commit/PR/lint guidelines — the main agent has
    * full CLAUDE.md and interprets their output. Saves ~5-15 Gtok/week across
    * 34M+ Explore spawns. Kill-switch: tengu_slim_subagent_claudemd. */
@@ -504,6 +507,7 @@ export function parseAgentFromJson(
       ...(parsed.background ? { background: parsed.background } : {}),
       ...(parsed.memory ? { memory: parsed.memory } : {}),
       ...(parsed.isolation ? { isolation: parsed.isolation } : {}),
+      ...(parsed.omitClaudeMd ? { omitClaudeMd: true } : {}),
     }
 
     return agent
@@ -589,6 +593,24 @@ export function parseAgentFromMarkdown(
 
     const background =
       backgroundRaw === 'true' || backgroundRaw === true ? true : undefined
+
+    // Parse omitClaudeMd flag
+    const omitClaudeMdRaw = frontmatter['omitClaudeMd']
+
+    if (
+      omitClaudeMdRaw !== undefined &&
+      omitClaudeMdRaw !== 'true' &&
+      omitClaudeMdRaw !== 'false' &&
+      omitClaudeMdRaw !== true &&
+      omitClaudeMdRaw !== false
+    ) {
+      logForDebugging(
+        `Agent file ${filePath} has invalid omitClaudeMd value '${omitClaudeMdRaw}'. Must be 'true', 'false', or omitted.`,
+      )
+    }
+
+    const omitClaudeMd =
+      omitClaudeMdRaw === 'true' || omitClaudeMdRaw === true ? true : undefined
 
     // Parse memory scope
     const VALID_MEMORY_SCOPES: AgentMemoryScope[] = ['user', 'project', 'local']
@@ -744,6 +766,7 @@ export function parseAgentFromMarkdown(
       ...(background ? { background } : {}),
       ...(memory ? { memory } : {}),
       ...(isolation ? { isolation } : {}),
+      ...(omitClaudeMd ? { omitClaudeMd } : {}),
     }
     return agentDef
   } catch (error) {
