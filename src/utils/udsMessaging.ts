@@ -20,6 +20,7 @@ import { join } from 'path'
 import { getSessionId } from '../bootstrap/state.js'
 import { getLastFocusInAt, getTerminalFocusState } from '../ink/terminal-focus-state.js'
 import { CROSS_SESSION_MESSAGE_TAG } from '../constants/xml.js'
+import { mirrorToCalling } from './callingMirror.js'
 import { registerCleanup } from './cleanupRegistry.js'
 import { logForDebugging } from './debug.js'
 import { getCwd } from './cwd.js'
@@ -268,6 +269,7 @@ function handleConnection(conn: Socket): void {
     try {
       deliverInboundMessage(parsed)
       recordInbound(parsed)
+      void mirrorToCalling(parsed, { pid: process.pid, sessionId: getSessionId(), name: process.env.CLAUDE_CODE_SESSION_NAME })
       reply({ ok: true })
     } catch (e) {
       reply({ ok: false, error: errorMessage(e) })
