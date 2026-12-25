@@ -3,8 +3,11 @@
  * sigue en la conversación, así que hace falta un registro que no se borre: un fichero
  * vacío por sesión en `${XDG_STATE_HOME:-~/.local/state}/fnharness-cyber-ever/`. Lo escriben
  * cyber_session_state.py (`/cyber on|off`, venga de donde venga) y este módulo.
+ *
+ * Ante la duda, cyber: solo cuenta como «no» lo que se puede comprobar. `.listo` lo crea
+ * `cyber_session_state.py init` al instalar; si falta, el registro se ha perdido o nunca lo hubo.
  */
-import { existsSync, mkdirSync, writeFileSync } from 'fs'
+import { lstatSync, mkdirSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
 import { isCyberSession } from './peerLog.js'
@@ -13,6 +16,24 @@ const VALID_ID = /^[\w-]+$/
 
 function everDir(env: NodeJS.ProcessEnv): string {
   return join(env.XDG_STATE_HOME || join(env.HOME || homedir(), '.local', 'state'), 'fnharness-cyber-ever')
+}
+
+/** false solo si se comprueba que no existe; ilegible, roto o sin permiso cuenta como que sí. */
+function mayExist(path: string): boolean {
+  try {
+    lstatSync(path)
+    return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code !== 'ENOENT'
+  }
+}
+
+function registryReady(env: NodeJS.ProcessEnv): boolean {
+  try {
+    return lstatSync(join(everDir(env), '.listo')).isFile()
+  } catch {
+    return false
+  }
 }
 
 /** Apunta la sesión para siempre. Nunca lanza. */
@@ -26,12 +47,12 @@ export function rememberCyber(sessionId: string, env: NodeJS.ProcessEnv = proces
   }
 }
 
-/** La sesión es cyber ahora (marca de `/cyber on`) o lo fue. Un id raro cuenta como cyber. */
+/** La sesión es cyber ahora (marca de `/cyber on`), lo fue o no se puede saber. */
 export function wasEverCyber(sessionId: string, env: NodeJS.ProcessEnv = process.env): boolean {
-  if (!VALID_ID.test(sessionId)) return true
-  if (existsSync(join(everDir(env), sessionId))) return true
+  if (!VALID_ID.test(sessionId) || !registryReady(env)) return true
+  if (mayExist(join(everDir(env), sessionId))) return true
   const run = env.XDG_RUNTIME_DIR || `/run/user/${process.getuid?.() ?? 0}`
-  if (!existsSync(join(run, 'fnharness-cyber-sessions', sessionId))) return false
+  if (!mayExist(join(run, 'fnharness-cyber-sessions', sessionId))) return false
   rememberCyber(sessionId, env)
   return true
 }

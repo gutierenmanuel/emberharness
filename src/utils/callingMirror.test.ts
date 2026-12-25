@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { inheritCyber, rememberCyber } from './cyberHistory.js'
@@ -9,6 +9,9 @@ const dir = mkdtempSync(join(tmpdir(), 'fnh-calling-'))
 const env = { XDG_RUNTIME_DIR: dir, XDG_STATE_HOME: join(dir, 'state') } as NodeJS.ProcessEnv
 const marks = join(dir, 'fnharness-cyber-sessions')
 mkdirSync(marks)
+const ever = join(dir, 'state', 'fnharness-cyber-ever')
+mkdirSync(ever, { recursive: true })
+writeFileSync(join(ever, '.listo'), '')
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 const self = { pid: 2, sessionId: 'yo-123456789' }
@@ -43,6 +46,24 @@ describe('qué se publica en calling', () => {
     inheritCyber(msg.sessionId, 'copia-normal', env)
     expect(buildCallingMessage({ ...msg, sessionId: 'copia-cy' }, self, env)).toBeNull()
     expect(buildCallingMessage({ ...msg, sessionId: 'copia-normal' }, self, env)).not.toBeNull()
+  })
+
+  test('un registro roto, ilegible o sin estrenar no se da por limpio', () => {
+    const con = (state: string) => buildCallingMessage(msg, self, { ...env, XDG_STATE_HOME: join(dir, state) })
+    expect(con('state')).not.toBeNull()
+    expect(con('nunca-creado')).toBeNull()
+    mkdirSync(join(dir, 'sin-listo', 'fnharness-cyber-ever'), { recursive: true })
+    expect(con('sin-listo')).toBeNull()
+    mkdirSync(join(dir, 'fichero'))
+    writeFileSync(join(dir, 'fichero', 'fnharness-cyber-ever'), 'basura')
+    expect(con('fichero')).toBeNull()
+    writeFileSync(join(ever, 'con-basura'), 'basura')
+    expect(buildCallingMessage({ ...msg, sessionId: 'con-basura' }, self, env)).toBeNull()
+    if (process.getuid?.() !== 0) {
+      chmodSync(ever, 0o000)
+      expect(con('state')).toBeNull()
+      chmodSync(ever, 0o700)
+    }
   })
 
   test('si no se puede saber si es cyber, no se publica', () => {

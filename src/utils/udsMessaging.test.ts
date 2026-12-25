@@ -218,6 +218,8 @@ describe('UDS inbox round trip', () => {
     process.env.FNHARNESS_CALLING_URL = `http://127.0.0.1:${srv.port}`
     process.env.XDG_RUNTIME_DIR = run
     process.env.XDG_STATE_HOME = join(dir, 'state')
+    mkdirSync(join(dir, 'state', 'fnharness-cyber-ever'), { recursive: true })
+    writeFileSync(join(dir, 'state', 'fnharness-cyber-ever', '.listo'), '')
     process.env.CLAUDE_CONFIG_DIR = join(dir, 'cfg-calling')
     delete process.env.CLAUDE_CYBER
     const send = (payload: object) =>

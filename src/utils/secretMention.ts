@@ -6,7 +6,9 @@ import { scanForSecrets } from '../services/teamMemorySync/secretScanner.js'
 
 /** Nombres de credencial, sobre texto en minúsculas y sin acentos. Sin \b: también DB_PASSWORD o PGPASSWORD. */
 const NAMED = [
-  /pass(?:word|wd|phrase|code)|contrase(?:n|ñ)|credencial|credential/,
+  /passw|pasword|pass(?:phrase|code)|contrasen|credencial|credential/,
+  /passwort|kennwort|mot de passe|parola d'ordine|palavra-passe|(?<![a-z])senhas?(?![a-z])|парол/,
+  /(?<![a-z])llaves?(?![a-z])|(?<![a-z/])(?:admin|root)\s*\/\s*\S|wi-?fi\s*:/,
   /(?:api|access|private|secret|ssh|encryption|signing)[\s_.-]*key/,
   /(?<!en)claves?(?![a-z])/,
   /tokens?(?![a-z])/,
