@@ -213,10 +213,11 @@ describe('UDS inbox round trip', () => {
         return new Response('{}')
       },
     })
-    const keys = ['FNHARNESS_CALLING_URL', 'XDG_RUNTIME_DIR', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CYBER'] as const
+    const keys = ['FNHARNESS_CALLING_URL', 'XDG_RUNTIME_DIR', 'XDG_STATE_HOME', 'CLAUDE_CONFIG_DIR', 'CLAUDE_CYBER'] as const
     const saved = keys.map(k => process.env[k])
     process.env.FNHARNESS_CALLING_URL = `http://127.0.0.1:${srv.port}`
     process.env.XDG_RUNTIME_DIR = run
+    process.env.XDG_STATE_HOME = join(dir, 'state')
     process.env.CLAUDE_CONFIG_DIR = join(dir, 'cfg-calling')
     delete process.env.CLAUDE_CYBER
     const send = (payload: object) =>
@@ -228,15 +229,18 @@ describe('UDS inbox round trip', () => {
         conn.on('end', () => resolve(JSON.parse(buf)))
         conn.on('error', reject)
       })
-    const withMark = async (id: string, text: string) => {
+    // Marca, mensaje, /cyber off y otro mensaje: ninguno de los dos puede salir.
+    const withMark = async (id: string, text: string, payload: object = {}) => {
       writeFileSync(join(marks, id), '')
-      expect(await send({ text })).toEqual({ ok: true })
+      expect(await send({ text, ...payload })).toEqual({ ok: true })
       rmSync(join(marks, id))
+      expect(await send({ text: `${text}, ya en off`, ...payload })).toEqual({ ok: true })
     }
     try {
       expect(await send({ text: 'emisor con CLAUDE_CYBER', cyber: true })).toEqual({ ok: true })
-      await withMark('otra-1', 'emisor con /cyber on')
+      await withMark('fue-cyber', 'emisor con /cyber on', { sessionId: 'fue-cyber' })
       await withMark(getSessionId(), 'receptor con /cyber on')
+      rmSync(join(dir, 'state', 'fnharness-cyber-ever', getSessionId())) // el receptor vuelve a ser normal
       process.env.CLAUDE_CYBER = '1'
       expect(await send({ text: 'receptor con CLAUDE_CYBER' })).toEqual({ ok: true })
       delete process.env.CLAUDE_CYBER

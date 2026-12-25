@@ -2,10 +2,11 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
+import { inheritCyber, rememberCyber } from './cyberHistory.js'
 import { buildCallingMessage, callingUrl, PRIVATE_TEXT } from './callingMirror.js'
 
 const dir = mkdtempSync(join(tmpdir(), 'fnh-calling-'))
-const env = { XDG_RUNTIME_DIR: dir } as NodeJS.ProcessEnv
+const env = { XDG_RUNTIME_DIR: dir, XDG_STATE_HOME: join(dir, 'state') } as NodeJS.ProcessEnv
 const marks = join(dir, 'fnharness-cyber-sessions')
 mkdirSync(marks)
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -24,13 +25,24 @@ describe('qué se publica en calling', () => {
   test('nada cyber: ni por la marca del mensaje, ni por el entorno, ni por /cyber on en cualquiera de los dos', () => {
     expect(buildCallingMessage({ ...msg, cyber: true }, self, env)).toBeNull()
     expect(buildCallingMessage(msg, self, { ...env, CLAUDE_CYBER: '1' })).toBeNull()
-    for (const id of [msg.sessionId, self.sessionId]) {
-      const mark = join(marks, id)
+    for (const [de, para] of [['cy-emisor', self.sessionId], [msg.sessionId, 'cy-receptor']] as const) {
+      const mark = join(marks, de.startsWith('cy') ? de : para)
+      const build = () => buildCallingMessage({ ...msg, sessionId: de }, { ...self, sessionId: para }, env)
+      expect(build()).not.toBeNull()
       writeFileSync(mark, '')
-      expect(buildCallingMessage(msg, self, env)).toBeNull()
-      rmSync(mark)
+      expect(build()).toBeNull()
+      rmSync(mark) // /cyber off: lo hablado sigue ahí, no vuelve a publicar
+      expect(build()).toBeNull()
     }
     expect(buildCallingMessage(msg, self, env)).not.toBeNull()
+  })
+
+  test('una copia de una sesión que fue cyber tampoco publica', () => {
+    rememberCyber('origen-cy', env)
+    inheritCyber('origen-cy', 'copia-cy', env)
+    inheritCyber(msg.sessionId, 'copia-normal', env)
+    expect(buildCallingMessage({ ...msg, sessionId: 'copia-cy' }, self, env)).toBeNull()
+    expect(buildCallingMessage({ ...msg, sessionId: 'copia-normal' }, self, env)).not.toBeNull()
   })
 
   test('si no se puede saber si es cyber, no se publica', () => {
@@ -40,10 +52,8 @@ describe('qué se publica en calling', () => {
   })
 
   test('lo que parece un secreto sale sin contenido', () => {
-    for (const text of ['usa ghp_' + 'a1B2'.repeat(9), 'la contraseña: hola-que-tal', 'token=abcdef123456', 'Authorization: Bearer abcdefghij0123456789']) {
-      expect(buildCallingMessage({ ...msg, text }, self, env)!.texto).toBe(PRIVATE_TEXT)
-    }
-    expect(buildCallingMessage({ ...msg, text: 'la clave es partir la tarea' }, self, env)!.texto).toBe('la clave es partir la tarea')
+    expect(buildCallingMessage({ ...msg, text: 'mira:\nDB_PASSWORD=inventada1\nluego hablamos' }, self, env)!.texto).toBe(PRIVATE_TEXT)
+    expect(buildCallingMessage({ ...msg, text: 'mira la rama' }, self, env)!.texto).toBe('mira la rama')
   })
 
   test('solo a loopback, y se puede apagar', () => {

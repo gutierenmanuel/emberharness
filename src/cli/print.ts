@@ -216,6 +216,7 @@ import {
   saveAiGeneratedTitle,
   restoreSessionMetadata,
 } from 'src/utils/sessionStorage.js'
+import { inheritCyber } from 'src/utils/cyberHistory.js'
 import { incrementPromptCount } from 'src/utils/commitAttribution.js'
 import {
   setupSdkMcpClients,
@@ -4962,6 +4963,7 @@ async function loadInitialMessages(
           }
         }
 
+        if (options.forkSession) inheritCyber(result.sessionId, getSessionId())
         // Reuse the resumed session's ID
         if (!options.forkSession) {
           if (result.sessionId) {
@@ -5164,6 +5166,7 @@ async function loadInitialMessages(
         }
       }
 
+      if (options.forkSession) inheritCyber(result.sessionId, getSessionId())
       // Reuse the resumed session's ID
       if (!options.forkSession && result.sessionId) {
         switchSession(
