@@ -1,4 +1,6 @@
 import { feature } from 'bun:bundle'
+import { isLightAgent } from './tools/AgentTool/lightAgent.js'
+import { getMainThreadAgentType } from './bootstrap/state.js'
 import type { ContentBlockParam } from '@anthropic-ai/sdk/resources/messages.mjs'
 import { randomUUID } from 'crypto'
 import last from 'lodash-es/last.js'
@@ -289,6 +291,10 @@ export class QueryEngine {
         : { type: 'disabled' }
 
     headlessProfilerCheckpoint('before_getSystemPrompt')
+    // `--agent` with omitClaudeMd: no claudeMd, no gitStatus, no rules on read
+    const omitClaudeMd = isLightAgent(
+      agents.find(a => a.agentType === getMainThreadAgentType()),
+    )
     // Narrow once so TS tracks the type through the conditionals below.
     const customPrompt =
       typeof customSystemPrompt === 'string' ? customSystemPrompt : undefined
@@ -304,6 +310,7 @@ export class QueryEngine {
       ),
       mcpClients,
       customSystemPrompt: customPrompt,
+      omitClaudeMd,
     })
     headlessProfilerCheckpoint('after_getSystemPrompt')
     const userContext = {
@@ -375,6 +382,7 @@ export class QueryEngine {
       abortController: this.abortController,
       readFileState: this.readFileState,
       nestedMemoryAttachmentTriggers: new Set<string>(),
+      omitClaudeMd,
       loadedNestedMemoryPaths: this.loadedNestedMemoryPaths,
       dynamicSkillDirTriggers: new Set<string>(),
       discoveredSkillNames: this.discoveredSkillNames,
@@ -523,6 +531,7 @@ export class QueryEngine {
       abortController: this.abortController,
       readFileState: this.readFileState,
       nestedMemoryAttachmentTriggers: new Set<string>(),
+      omitClaudeMd,
       loadedNestedMemoryPaths: this.loadedNestedMemoryPaths,
       dynamicSkillDirTriggers: new Set<string>(),
       discoveredSkillNames: this.discoveredSkillNames,

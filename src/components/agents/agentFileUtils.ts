@@ -26,6 +26,7 @@ export function formatAgentAsMarkdown(
   model?: string,
   memory?: AgentMemoryScope,
   effort?: EffortValue,
+  omitClaudeMd?: boolean,
 ): string {
   // For YAML double-quoted strings, we need to escape:
   // - Backslashes: \ -> \\
@@ -44,10 +45,11 @@ export function formatAgentAsMarkdown(
   const effortLine = effort !== undefined ? `\neffort: ${effort}` : ''
   const colorLine = color ? `\ncolor: ${color}` : ''
   const memoryLine = memory ? `\nmemory: ${memory}` : ''
+  const omitLine = omitClaudeMd ? '\nomitClaudeMd: true' : ''
 
   return `---
 name: ${agentType}
-description: "${escapedWhenToUse}"${toolsLine}${modelLine}${effortLine}${colorLine}${memoryLine}
+description: "${escapedWhenToUse}"${toolsLine}${modelLine}${effortLine}${colorLine}${memoryLine}${omitLine}
 ---
 
 ${systemPrompt}
@@ -230,6 +232,7 @@ export async function updateAgentFile(
     newModel,
     newMemory,
     newEffort,
+    agent.omitClaudeMd,
   )
 
   await writeFileAndFlush(filePath, content)

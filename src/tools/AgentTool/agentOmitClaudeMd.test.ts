@@ -87,8 +87,8 @@ describe('omitClaudeMd in custom agents', () => {
       expect(fromJson(extra)!.omitClaudeMd).toBeUndefined()
     }
     expect(fromMarkdown({ omitClaudeMd: 'yes' }).omitClaudeMd).toBeUndefined()
-    // JSON rejects a wrong type like it does for the other fields
-    expect(fromJson({ omitClaudeMd: 'yes' })).toBeNull()
+    // In JSON a wrong value is ignored too, so the other agents survive
+    expect(fromJson({ omitClaudeMd: 'yes' })!.omitClaudeMd).toBeUndefined()
   })
 
   test('an agent with it receives neither claudeMd nor gitStatus', async () => {

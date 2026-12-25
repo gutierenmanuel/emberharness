@@ -1793,6 +1793,7 @@ export function memoryFilesToAttachments(
         offset: undefined,
         limit: undefined,
         isPartialView: memoryFile.contentDiffersFromDisk,
+        fromMemory: true,
       })
 
 
@@ -1841,6 +1842,7 @@ async function getNestedMemoryAttachmentsForFile(
   appState: { toolPermissionContext: ToolPermissionContext },
 ): Promise<Attachment[]> {
   const attachments: Attachment[] = []
+  if (toolUseContext.omitClaudeMd) return attachments
 
   try {
     // Early return if path is not in allowed working path

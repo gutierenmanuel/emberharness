@@ -1,4 +1,5 @@
 import { c as _c } from "react/compiler-runtime";
+import { slimContext } from '../../tools/AgentTool/lightAgent.js';
 import * as React from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useInterval } from 'usehooks-ts';
@@ -205,19 +206,22 @@ function stripInProgressAssistantMessage(messages: Message[]): Message[] {
   }
   return messages;
 }
-async function buildCacheSafeParams(context: ProcessUserInputContext): Promise<CacheSafeParams> {
+export async function buildCacheSafeParams(context: ProcessUserInputContext): Promise<CacheSafeParams> {
   const forkContextMessages = getMessagesAfterCompactBoundary(stripInProgressAssistantMessage(context.messages));
   const saved = getLastCacheSafeParams();
   if (saved) {
+    // The saved turn may belong to a normal session resumed into a light one
+    const [userContext, systemContext] = slimContext(context.omitClaudeMd, saved.userContext, saved.systemContext);
     return {
       systemPrompt: saved.systemPrompt,
-      userContext: saved.userContext,
-      systemContext: saved.systemContext,
+      userContext,
+      systemContext,
       toolUseContext: context,
       forkContextMessages
     };
   }
-  const [rawSystemPrompt, userContext, systemContext] = await Promise.all([getSystemPrompt(context.options.tools, context.options.mainLoopModel, [], context.options.mcpClients), getUserContext(), getSystemContext()]);
+  const [rawSystemPrompt, fullUserContext, fullSystemContext] = await Promise.all([getSystemPrompt(context.options.tools, context.options.mainLoopModel, [], context.options.mcpClients), getUserContext(), getSystemContext()]);
+  const [userContext, systemContext] = slimContext(context.omitClaudeMd, fullUserContext, fullSystemContext);
   return {
     systemPrompt: asSystemPrompt(rawSystemPrompt),
     userContext,

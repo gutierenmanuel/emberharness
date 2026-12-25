@@ -103,7 +103,7 @@ import { getMcpToolsCommandsAndResources, prefetchAllMcpResources } from './serv
 import { VALID_INSTALLABLE_SCOPES, VALID_UPDATE_SCOPES } from './services/plugins/pluginCliCommands.js';
 import { initBundledSkills } from './skills/bundled/index.js';
 import type { AgentColorName } from './tools/AgentTool/agentColorManager.js';
-import { getActiveAgentsFromList, getAgentDefinitionsWithOverrides, isBuiltInAgent, isCustomAgent, parseAgentsFromJson } from './tools/AgentTool/loadAgentsDir.js';
+import { getActiveAgentsFromList, getAgentDefinitionsWithOverrides, getAgentsJsonProblems, isBuiltInAgent, isCustomAgent, parseAgentsFromJson } from './tools/AgentTool/loadAgentsDir.js';
 import type { LogOption } from './types/logs.js';
 import type { Message as MessageType } from './types/message.js';
 import { assertMinVersion } from './utils/autoUpdater.js';
@@ -2139,11 +2139,13 @@ async function run(): Promise<CommanderCommand> {
 
     // Parse CLI agents if provided via --agents flag
     let cliAgents: typeof agentDefinitionsResult.activeAgents = [];
+    let cliAgentProblems: ReturnType<typeof getAgentsJsonProblems> = [];
     if (agentsJson) {
       try {
         const parsedAgents = safeParseJSON(agentsJson);
         if (parsedAgents) {
           cliAgents = parseAgentsFromJson(parsedAgents, 'flagSettings');
+          cliAgentProblems = getAgentsJsonProblems(parsedAgents);
         }
       } catch (error) {
         logError(error);
@@ -2155,7 +2157,10 @@ async function run(): Promise<CommanderCommand> {
     const agentDefinitions = {
       ...agentDefinitionsResult,
       allAgents,
-      activeAgents: getActiveAgentsFromList(allAgents)
+      activeAgents: getActiveAgentsFromList(allAgents),
+      ...(cliAgentProblems.length > 0 ? {
+        failedFiles: [...(agentDefinitionsResult.failedFiles ?? []), ...cliAgentProblems]
+      } : {})
     };
 
     // Look up main thread agent from CLI flag or settings

@@ -215,6 +215,9 @@ export type ToolUseContext = {
     notificationType: string
   }) => void
   nestedMemoryAttachmentTriggers?: Set<string>
+  /** Light agent (custom agent with `omitClaudeMd: true`): reading files does
+   * not attach nested CLAUDE.md files nor conditional `.claude/rules`. */
+  omitClaudeMd?: boolean
   /**
    * CLAUDE.md paths already injected as nested_memory attachments this
    * session. Dedup for memoryFilesToAttachments — readFileState is an LRU
