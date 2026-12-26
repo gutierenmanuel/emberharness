@@ -1444,6 +1444,13 @@ async function run(): Promise<CommanderCommand> {
       appendSystemPrompt = appendSystemPrompt ? `${appendSystemPrompt}\n\n${VOICE_SPEAK_PROMPT}` : VOICE_SPEAK_PROMPT;
     }
 
+    // EmberHarness: el lanzador se queda con --model y lo pasa en CLAUDE_MULTIMODEL_MODEL, que solo leen
+    // las cuentas openai_compat; en una cuenta Claude se perdía y arrancaba con el modelo de siempre.
+    if (!options.model && process.env.FNHARNESS_MODEL_FLAG === '1' && isAnthropicAccountId(process.env.FNHARNESS_ACCOUNT ?? 'claude')) {
+      options.model = process.env.CLAUDE_MULTIMODEL_MODEL;
+    }
+    delete process.env.FNHARNESS_MODEL_FLAG; // lo que lance esta sesión no lo hereda
+
     // EmberHarness: perfil de contexto. En modo interactivo el REPL lee el system prompt del perfil
     // de la sesión en cada turno (así /perfil lo cambia en caliente); en -p no hay REPL, así que
     // se aplica aquí. Un --system-prompt explícito gana al del perfil.

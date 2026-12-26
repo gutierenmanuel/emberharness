@@ -219,6 +219,26 @@ describe.skipIf(!hasCli)('several Claude accounts e2e', () => {
     expect(a.seen.filter(s => s.path.endsWith('/v1/messages') && s.text.includes('di hola'))).toHaveLength(0)
   }, 100_000)
 
+  test('--model of the launcher applies to a Claude account, and one inherited from a parent session does not', async () => {
+    const a = fakeAnthropic(TOKEN_A, () => ({ text: 'FROM_A' }))
+    const b = fakeAnthropic(TOKEN_B, () => ({ text: 'FROM_B' }))
+    servers.push(a, b)
+    const { configDir, cwd } = sandboxWithAccounts(a.baseUrl, b.baseUrl)
+    const launcher = join(CLI, '..', 'bin', 'emberh')
+    const run = async (args: string[], extra: Record<string, string> = {}) => {
+      b.seen.length = 0
+      const proc = Bun.spawn([launcher, '--account', 'claude-b', ...args, '-p', 'di hola'], { cwd, env: { ...cleanEnv(configDir), ...extra }, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout: 90_000 })
+      await proc.exited
+      return b.seen.filter(s => s.path.endsWith('/v1/messages') && s.text.includes('di hola')).map(s => s.model ?? '')
+    }
+    const asked = await run(['--model', 'haiku'])
+    expect(asked.length).toBeGreaterThan(0)
+    expect(asked.every(m => /haiku/.test(m))).toBe(true)
+    const inherited = await run([], { CLAUDE_MULTIMODEL_MODEL: 'haiku', FNHARNESS_MODEL_FLAG: '1' })
+    expect(inherited.length).toBeGreaterThan(0)
+    expect(inherited.some(m => /haiku/.test(m))).toBe(false)
+  }, 200_000)
+
   test('/account list shows who each of 3 accounts is (pseudo-terminal)', async () => {
     const a = fakeAnthropic(TOKEN_A, () => ({ text: 'ok' }))
     const b = fakeAnthropic(TOKEN_B, () => ({ text: 'ok' }))

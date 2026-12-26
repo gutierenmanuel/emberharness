@@ -46,7 +46,8 @@ rest=()
 # reiniciar). Sin él, un CLAUDE_MULTIMODEL_ACCOUNT igual a FNHARNESS_ACCOUNT es herencia de una sesión
 # emberh padre (un shell o tmux abierto desde ella) y no debe ganar a la cuenta del perfil
 # (bootPerfil, src/utils/perfilStore.ts). Se limpia aquí para que no se herede a su vez.
-unset FNHARNESS_ACCOUNT_FLAG
+# FNHARNESS_MODEL_FLAG=1, igual, marca un --model de esta orden: en una cuenta Claude lo aplica main.tsx.
+unset FNHARNESS_ACCOUNT_FLAG FNHARNESS_MODEL_FLAG
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --account)   export CLAUDE_MULTIMODEL_ACCOUNT="${2:?--account requiere valor}" FNHARNESS_ACCOUNT_FLAG=1; shift 2 ;;
@@ -86,7 +87,9 @@ startup_account() {
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --model)       export CLAUDE_MULTIMODEL_MODEL="$2"; shift 2 ;;
+    --model)
+      [[ -n "${2:-}" && "$2" != -* ]] || { echo "emberh: --model necesita un modelo" >&2; exit 2; }
+      export CLAUDE_MULTIMODEL_MODEL="$2" FNHARNESS_MODEL_FLAG=1; shift 2 ;;
     --small-model) export CLAUDE_MULTIMODEL_SMALL_MODEL="$2"; shift 2 ;;
     --base-url)    export CLAUDE_MULTIMODEL_BASE_URL="$2"; shift 2 ;;
     --api-key)     export CLAUDE_MULTIMODEL_API_KEY="$2"; shift 2 ;;
@@ -196,13 +199,14 @@ while true; do
     mapfile -t restart_args < "$restart_file"
     rm -f "$restart_file"
     # Los argumentos del reinicio sustituyen a los de la sesión; --account, --model y --perfil
-    # se reaplican como al arrancar.
+    # se reaplican como al arrancar. El --model del arranque ya no vale: pudo cambiarse con /model.
+    unset FNHARNESS_MODEL_FLAG
     set --
     i=0
     while [[ $i -lt ${#restart_args[@]} ]]; do
       case "${restart_args[$i]}" in
         --account) export CLAUDE_MULTIMODEL_ACCOUNT="${restart_args[$((i + 1))]}" FNHARNESS_ACCOUNT_FLAG=1; i=$((i + 2)) ;;
-        --model)   export CLAUDE_MULTIMODEL_MODEL="${restart_args[$((i + 1))]}"; i=$((i + 2)) ;;
+        --model)   export CLAUDE_MULTIMODEL_MODEL="${restart_args[$((i + 1))]}" FNHARNESS_MODEL_FLAG=1; i=$((i + 2)) ;;
         --perfil)  perfil_arg="${restart_args[$((i + 1))]}"; i=$((i + 2)) ;;
         # --chdir lo consume el lanzador (no llega al CLI): el CLI relanzado arranca en ese directorio.
         --chdir)

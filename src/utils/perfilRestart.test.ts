@@ -9,9 +9,9 @@ describe('reinicio de perfil', () => {
     expect(buildRestartArgs({ sessionId: 's1', perfil: 'minimo', account: 'twil', model: 'm' })).toEqual([
       '--resume', 's1', '--perfil', 'minimo', '--account', 'twil', '--model', 'm',
     ])
-    // En la cuenta claude el modelo no viaja como --model (el lanzador lo llevaría al entorno multimodelo).
+    // También en la cuenta claude: sin él, el reinicio volvía al modelo de siempre.
     expect(buildRestartArgs({ sessionId: 's1', perfil: 'full', account: 'claude', model: 'opus' })).toEqual([
-      '--resume', 's1', '--perfil', 'full', '--account', 'claude',
+      '--resume', 's1', '--perfil', 'full', '--account', 'claude', '--model', 'opus',
     ])
     expect(buildRestartArgs({ sessionId: 's1', perfil: 'full' })).toEqual(['--resume', 's1', '--perfil', 'full'])
   })

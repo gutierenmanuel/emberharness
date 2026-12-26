@@ -40,6 +40,7 @@
 
 ### Correcciones
 
+- `emberh --model <modelo>` se respeta también con las cuentas Claude (`claude` y las `kind: anthropic`): el lanzador lo consumía y la sesión abría con el modelo por defecto. Un modelo heredado de la sesión emberh desde la que se abre no cuenta, y los reinicios (`/perfil`, reanudar aquí) conservan el de la sesión también en la cuenta `claude`
 - el modelo de un perfil (`--perfil`) ahora se aplica también con cuentas Claude distintas de `claude` (p. ej. `claude-work` con `"model": "sonnet"`); antes solo valía con la cuenta literal `claude` y la sesión arrancaba con el modelo por defecto
 - `fnharness --perfil <p>` no aplicaba la cuenta del perfil cuando el shell colgaba de otra sesión fnharness (heredaba `CLAUDE_MULTIMODEL_ACCOUNT` y `FNHARNESS_ACCOUNT` y esa cuenta ganaba): el lanzador marca con `FNHARNESS_ACCOUNT_FLAG=1` un `--account` explícito y `bootPerfil` ignora la cuenta heredada; precedencia `--account` > cuenta del perfil > predeterminada
 - la API rechazaba los modelos 5.x (`claude_code_version_too_old`): el cliente anuncia ahora la versión 2.1.280 como mínimo (`FNHARNESS_API_VERSION` la sobrescribe)
