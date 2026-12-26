@@ -27,7 +27,7 @@ export type RestartInput = {
   perfil: string
   /** Cuenta activa ahora, para que el reinicio no vuelva a la de arranque. */
   account?: string
-  /** Modelo activo; solo se reenvía en cuentas que no son claude (el lanzador lo lleva en el entorno). */
+  /** Modelo activo, para que el reinicio no vuelva al de siempre. */
   model?: string
 }
 
@@ -35,7 +35,7 @@ export type RestartInput = {
 export function buildRestartArgs(i: RestartInput): string[] {
   const args = ['--resume', i.sessionId, '--perfil', i.perfil]
   if (i.account) args.push('--account', i.account)
-  if (i.model && i.account && i.account !== 'claude') args.push('--model', i.model)
+  if (i.model && i.account) args.push('--model', i.model)
   return args
 }
 

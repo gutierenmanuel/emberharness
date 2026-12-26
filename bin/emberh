@@ -87,7 +87,9 @@ startup_account() {
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --model)       export CLAUDE_MULTIMODEL_MODEL="$2" FNHARNESS_MODEL_FLAG=1; shift 2 ;;
+    --model)
+      [[ -n "${2:-}" && "$2" != -* ]] || { echo "emberh: --model necesita un modelo" >&2; exit 2; }
+      export CLAUDE_MULTIMODEL_MODEL="$2" FNHARNESS_MODEL_FLAG=1; shift 2 ;;
     --small-model) export CLAUDE_MULTIMODEL_SMALL_MODEL="$2"; shift 2 ;;
     --base-url)    export CLAUDE_MULTIMODEL_BASE_URL="$2"; shift 2 ;;
     --api-key)     export CLAUDE_MULTIMODEL_API_KEY="$2"; shift 2 ;;

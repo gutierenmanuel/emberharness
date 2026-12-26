@@ -31,8 +31,7 @@ export type ResumeDeps = {
 
 /**
  * Argumentos con los que el lanzador relanza el CLI. `--chdir` lo consume el propio
- * lanzador (hace `cd`), no llega al CLI. `--model` solo con cuentas que no son claude,
- * igual que `buildRestartArgs`.
+ * lanzador (hace `cd`), no llega al CLI.
  */
 export function buildResumeArgs(row: SessionRow, mode: ResumeMode): string[] {
   if (!row.sessionId) throw new Error('la fila no tiene sessionId: no se puede reanudar')
@@ -42,7 +41,7 @@ export function buildResumeArgs(row: SessionRow, mode: ResumeMode): string[] {
   // 'default' es lo que apunta una bg lanzada sin cuenta explícita: no es una cuenta que reaplicar.
   const account = row.account && row.account !== 'default' ? row.account : undefined
   if (account) args.push('--account', account)
-  if (row.model && account && account !== 'claude') args.push('--model', row.model)
+  if (row.model && account) args.push('--model', row.model)
   return args
 }
 

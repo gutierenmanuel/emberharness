@@ -90,7 +90,7 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
       sessionId: getSessionId(),
       perfil: r.perfil.name,
       account,
-      model: r.perfil.account ? r.perfil.model : (state.mainLoopModel ?? undefined),
+      model: r.perfil.model ?? (r.perfil.account ? undefined : (state.mainLoopModelForSession ?? state.mainLoopModel ?? undefined)),
     })
     if (!launcherCanRestart()) {
       onDone(`${r.message} No hay lanzador que relance: sal y ejecuta\n  ${manualRestartCommand(restartArgs)}`, { display: 'system' })

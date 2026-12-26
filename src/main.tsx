@@ -1449,6 +1449,7 @@ async function run(): Promise<CommanderCommand> {
     if (!options.model && process.env.FNHARNESS_MODEL_FLAG === '1' && isAnthropicAccountId(process.env.FNHARNESS_ACCOUNT ?? 'claude')) {
       options.model = process.env.CLAUDE_MULTIMODEL_MODEL;
     }
+    delete process.env.FNHARNESS_MODEL_FLAG; // lo que lance esta sesión no lo hereda
 
     // EmberHarness: perfil de contexto. En modo interactivo el REPL lee el system prompt del perfil
     // de la sesión en cada turno (así /perfil lo cambia en caliente); en -p no hay REPL, así que

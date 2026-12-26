@@ -27,9 +27,9 @@ describe('buildResumeArgs', () => {
     expect(buildResumeArgs(row(), 'fork')).toEqual(['--resume', 's1', '--fork-session', '--chdir', '/work/proyecto'])
   })
 
-  test('cuenta claude: --account sin --model', () => {
+  test('cuenta claude: --account y --model', () => {
     expect(buildResumeArgs(row({ account: 'claude', model: 'opus' }), 'resume')).toEqual([
-      '--resume', 's1', '--chdir', '/work/proyecto', '--account', 'claude',
+      '--resume', 's1', '--chdir', '/work/proyecto', '--account', 'claude', '--model', 'opus',
     ])
   })
 

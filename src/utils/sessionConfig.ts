@@ -340,7 +340,7 @@ async function applyPerfilOp(
     sessionId: getSessionId(),
     perfil: r.perfil.name,
     account: r.perfil.account ?? activeAccountId(),
-    model: r.perfil.account ? r.perfil.model : (state.mainLoopModel ?? undefined),
+    model: r.perfil.model ?? (r.perfil.account ? undefined : (state.mainLoopModelForSession ?? state.mainLoopModel ?? undefined)),
   })
   if (!restart.launcherCanRestart()) {
     return { ok: true, applied: false, needsConfirm: false, op, from: before, to: name, message: `${r.message} No hay lanzador que relance; la persona debe ejecutar: ${restart.manualRestartCommand(args)}`, restart: { manual: restart.manualRestartCommand(args) } }
