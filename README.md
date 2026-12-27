@@ -106,6 +106,11 @@ Adoptar un modelo nuevo es una edición, por ejemplo en `claude-models.json`:
 }
 ```
 
+`scripts/refresh_models.ts` hace esto solo cada mañana (DAG `ember-models-daily`): refresca las listas y
+pone de predeterminado en cada cuenta el modelo más nuevo y capaz. Un predeterminado elegido a mano dura
+hasta la siguiente pasada, salvo en las cuentas de pago por token (Venice), que nunca se cambian solas: el
+resumen solo trae la sugerencia. Para lanzarlo a mano, `bun run scripts/refresh_models.ts [--dry-run]`.
+
 La clave de una cuenta se busca en este orden: variable de entorno del proveedor, `apiKey` de la
 cuenta, `apiKeyRef` de la cuenta, `keyRef` del proveedor y la plantilla `keyRefTemplate`
 (`pass:apis/{provider}`). La ventana de contexto sale del servidor local si la informa; si no, de
