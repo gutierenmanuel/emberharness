@@ -60,6 +60,8 @@ import type {
 } from '../../types/message.js'
 import { count } from '../../utils/array.js'
 import { createAttachmentMessage } from '../../utils/attachments.js'
+import { noteCommandPhase, settleCommandMetrics } from '../../utils/commandMetrics.js'
+import { pwd } from '../../utils/cwd.js'
 import { logForDebugging } from '../../utils/debug.js'
 import {
   AbortError,
@@ -570,6 +572,8 @@ function streamedCheckPermissionsAndCallTool(
   // Ideally the progress reporting and tool call reporting would
   // be via separate mechanisms.
   const stream = new Stream<MessageUpdateLazy>()
+  const calledAt = Date.now()
+  const cwd = pwd()
   checkPermissionsAndCallTool(
     tool,
     toolUseID,
@@ -618,7 +622,18 @@ function streamedCheckPermissionsAndCallTool(
       })
     },
   )
-    .then(results => {
+    .then(async results => {
+      if (tool.name === BASH_TOOL_NAME) {
+        await attachCommandMetrics(
+          results,
+          toolUseID,
+          input,
+          cwd,
+          toolUseContext.agentId,
+          Date.parse(assistantMessage.timestamp) || calledAt,
+          calledAt,
+        )
+      }
       for (const result of results) {
         stream.enqueue(result)
       }
@@ -657,6 +672,39 @@ export function buildSchemaNotSentHint(
     `Without the schema in your prompt, typed parameters (arrays, numbers, booleans) get emitted as strings and the client-side parser rejects them. ` +
     `Load the tool first: call ${TOOL_SEARCH_TOOL_NAME} with query "select:${tool.name}", then retry this call.`
   )
+}
+
+/** Cuelga del resultado de un Bash lo que ha gastado, tanto si acabó bien como si falló. */
+async function attachCommandMetrics(
+  results: MessageUpdateLazy[],
+  toolUseID: string,
+  input: { [key: string]: boolean | string | number },
+  cwd: string,
+  agentId: string | undefined,
+  requestedAt: number,
+  calledAt: number,
+): Promise<void> {
+  const commandMetrics = await settleCommandMetrics(toolUseID, {
+    command: String(input.command),
+    description: input.description ? String(input.description) : undefined,
+    cwd,
+    agentId,
+    requestedAt,
+    calledAt,
+  })
+  if (!commandMetrics) return
+  for (const { message } of results) {
+    if (
+      message.type === 'user' &&
+      Array.isArray(message.message.content) &&
+      message.message.content.some(
+        (b: ContentBlockParam) =>
+          b.type === 'tool_result' && b.tool_use_id === toolUseID,
+      )
+    ) {
+      message.commandMetrics = commandMetrics
+    }
+  }
 }
 
 async function checkPermissionsAndCallTool(
@@ -925,6 +973,9 @@ async function checkPermissionsAndCallTool(
   }
   const preToolHookDurationMs = Date.now() - preToolHookStart
   getStatsStore()?.observe('pre_tool_hook_duration_ms', preToolHookDurationMs)
+  if (tool.name === BASH_TOOL_NAME) {
+    noteCommandPhase(toolUseID, 'preHooksMs', preToolHookDurationMs)
+  }
   if (preToolHookDurationMs >= SLOW_PHASE_LOG_THRESHOLD_MS) {
     logForDebugging(
       `Slow PreToolUse hooks: ${preToolHookDurationMs}ms for ${tool.name} (${preToolHookInfos.length} hooks)`,
@@ -993,6 +1044,9 @@ async function checkPermissionsAndCallTool(
   const permissionDecision = resolved.decision
   processedInput = resolved.input
   const permissionDurationMs = Date.now() - permissionStart
+  if (tool.name === BASH_TOOL_NAME) {
+    noteCommandPhase(toolUseID, 'permissionMs', permissionDurationMs)
+  }
   // In auto mode, canUseTool awaits the classifier (side_query) — if that's
   // slow the collapsed view shows "Running…" with no (Ns) tick since
   // bash_progress hasn't started yet. Auto-only: in default mode this timer

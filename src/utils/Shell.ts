@@ -12,6 +12,7 @@ import {
 } from '../bootstrap/state.js'
 import { generateTaskId } from '../Task.js'
 import { pwd } from './cwd.js'
+import { commandMetricsEnabled, spawnMeasured, trackCommandStatus } from './commandMetrics.js'
 import { logForDebugging } from './debug.js'
 import { errorMessage, isENOENT } from './errors.js'
 import { getFsImplementation } from './fsOperations.js'
@@ -172,6 +173,8 @@ export type ExecOptions = {
   shouldAutoBackground?: boolean
   /** When provided, stdout is piped (not sent to file) and this callback fires on each data chunk. */
   onStdout?: (data: string) => void
+  /** Id de la llamada: con él se mide lo que gasta el comando (commandMetrics.ts). */
+  metricsId?: string
 }
 
 /**
@@ -191,6 +194,7 @@ export async function exec(
     shouldUseSandbox,
     shouldAutoBackground,
     onStdout,
+    metricsId,
   } = options ?? {}
   const commandTimeout = timeout || DEFAULT_TIMEOUT
 
@@ -313,28 +317,37 @@ export async function exec(
   }
 
   try {
-    const childProcess = spawn(spawnBinary, shellArgs, {
-      env: {
-        ...subprocessEnv(),
-        SHELL: shellType === 'bash' ? binShell : undefined,
-        GIT_EDITOR: 'true',
-        CLAUDECODE: '1',
-        ...envOverrides,
-        ...(process.env.USER_TYPE === 'ant'
-          ? {
-              CLAUDE_CODE_SESSION_ID: getSessionId(),
-            }
-          : {}),
-      },
-      cwd,
-      stdio: usePipeMode
-        ? ['pipe', 'pipe', 'pipe']
-        : ['pipe', outputHandle?.fd, outputHandle?.fd],
-      // Don't pass the signal - we'll handle termination ourselves with tree-kill
-      detached: provider.detached,
-      // Prevent visible console window on Windows (no-op on other platforms)
-      windowsHide: true,
-    })
+    const env = {
+      ...subprocessEnv(),
+      SHELL: shellType === 'bash' ? binShell : undefined,
+      GIT_EDITOR: 'true',
+      CLAUDECODE: '1',
+      ...envOverrides,
+      ...(process.env.USER_TYPE === 'ant'
+        ? {
+            CLAUDE_CODE_SESSION_ID: getSessionId(),
+          }
+        : {}),
+    }
+    const measuredId = outputHandle && commandMetricsEnabled() ? metricsId : undefined
+    const childProcess = measuredId
+      ? spawnMeasured(measuredId, spawnBinary, shellArgs, {
+          env,
+          cwd,
+          outputFd: outputHandle!.fd,
+          detached: provider.detached,
+        })
+      : spawn(spawnBinary, shellArgs, {
+          env,
+          cwd,
+          stdio: usePipeMode
+            ? ['pipe', 'pipe', 'pipe']
+            : ['pipe', outputHandle?.fd, outputHandle?.fd],
+          // Don't pass the signal - we'll handle termination ourselves with tree-kill
+          detached: provider.detached,
+          // Prevent visible console window on Windows (no-op on other platforms)
+          windowsHide: true,
+        })
 
     const shellCommand = wrapSpawn(
       childProcess,
@@ -343,6 +356,9 @@ export async function exec(
       taskOutput,
       shouldAutoBackground,
     )
+    if (measuredId) {
+      trackCommandStatus(measuredId, () => shellCommand.status === 'backgrounded')
+    }
 
     // Close our copy of the fd — the child has its own dup.
     // Must happen after wrapSpawn attaches 'error' listener, since the await
