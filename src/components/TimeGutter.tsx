@@ -7,6 +7,8 @@ type Props = {
   time: string | null;
   /** Ancho del contenido, sin la columna de la hora. */
   contentWidth: number;
+  /** Líneas que hay encima de la primera línea del mensaje. */
+  top?: number;
   children: React.ReactNode;
 };
 
@@ -20,10 +22,11 @@ const InTimeGutterContext = React.createContext(false);
 export function TimeGutter({
   time,
   contentWidth,
+  top = 1,
   children
 }: Props): React.ReactNode {
   return <Box flexDirection="row" alignItems="flex-start" overflow={time ? 'hidden' : undefined}>
-      <NoSelect fromLeftEdge width={TIME_GUTTER_WIDTH} flexShrink={0} height={1} marginTop={1} marginBottom={-2}>
+      <NoSelect fromLeftEdge width={TIME_GUTTER_WIDTH} flexShrink={0} height={1} marginTop={top} marginBottom={-(top + 1)}>
         {time && <Text dimColor>{time}</Text>}
       </NoSelect>
       <Box flexDirection="column" width={contentWidth} flexShrink={0}>
@@ -39,7 +42,7 @@ export function TimeGutter({
 export function NestedTimeGutter({
   time,
   children
-}: Omit<Props, 'contentWidth'>): React.ReactNode {
+}: Omit<Props, 'contentWidth' | 'top'>): React.ReactNode {
   const {
     columns
   } = useTerminalSize();

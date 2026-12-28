@@ -555,6 +555,8 @@ export type Attachment =
       commandMode?: string
       /** Provenance carried from QueuedCommand so mid-turn drains preserve it */
       origin?: MessageOrigin
+      /** ISO time the person sent it (the message timestamp is when the model received it) */
+      queuedAt?: string
       /** Carried from QueuedCommand.isMeta — distinguishes human-typed from system-injected */
       isMeta?: boolean
     }
@@ -1107,6 +1109,7 @@ export async function getQueuedCommandAttachments(
         imagePasteIds: getImagePasteIds(_.pastedContents),
         commandMode: _.mode,
         origin: _.origin,
+        queuedAt: _.queuedAt,
         isMeta: _.isMeta,
       }
     }),

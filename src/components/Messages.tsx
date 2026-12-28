@@ -635,10 +635,12 @@ const MessagesImpl = ({
     const k_0 = messageKey(msg_8);
     const row = <MessageRow key={k_0} message={msg_8} isUserContinuation={isUserContinuation} hasContentAfter={hasContentAfter} tools={tools} commands={commands} verbose={verbose || isItemExpanded(msg_8) || cursor?.expanded === true && index === selectedIdx} inProgressToolUseIDs={inProgressToolUseIDs} streamingToolUseIDs={streamingToolUseIDs} screen={screen} canAnimate={canAnimate} onOpenRateLimitOptions={onOpenRateLimitOptions} lastThinkingBlockId={lastThinkingBlockId} latestBashOutputUUID={latestBashOutputUUID} columns={contentColumns} isLoading={isLoading} lookups={lookups_0} />;
 
+    // En el transcript, las respuestas llevan encima una línea con el modelo (hasMetadata en MessageRow).
+    const hasModelLine = isTranscriptMode && msg_8.type === 'assistant' && msg_8.message.content.some(c_0 => c_0.type === 'text');
     // Per-row Provider — only 2 rows re-render on selection change.
     // Wrapped BEFORE divider branch so both return paths get it.
     const wrapped = <MessageActionsSelectedContext.Provider key={k_0} value={index === selectedIdx}>
-        {gutterWidth > 0 ? <TimeGutter time={messageTime(msg_8)} contentWidth={contentColumns}>{row}</TimeGutter> : row}
+        {gutterWidth > 0 ? <TimeGutter time={messageTime(msg_8, isUserContinuation)} contentWidth={contentColumns} top={hasModelLine ? 2 : 1}>{row}</TimeGutter> : row}
       </MessageActionsSelectedContext.Provider>;
     if (unseenDivider && index === dividerBeforeIndex) {
       return [<Box key="unseen-divider" marginTop={1}>

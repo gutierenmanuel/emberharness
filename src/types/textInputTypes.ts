@@ -299,6 +299,8 @@ export type QueuePriority = 'now' | 'next' | 'later'
 export type QueuedCommand = {
   value: string | Array<ContentBlockParam>
   mode: PromptInputMode
+  /** ISO time the command entered the queue, set by enqueue(): when the person actually spoke. */
+  queuedAt?: string
   /** Defaults to the priority implied by `mode` when enqueued. */
   priority?: QueuePriority
   uuid?: UUID

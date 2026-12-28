@@ -20,6 +20,21 @@ describe('messageTime', () => {
     expect(messageTime({ type: 'grouped_tool_use', timestamp } as unknown as RenderableMessage)).toBe('09:05:03')
   })
 
+  test('lo enviado mientras el modelo trabaja lleva la hora en que se envió', () => {
+    const queued = (extra: object) =>
+      ({ type: 'attachment', timestamp, attachment: { type: 'queued_command', prompt: 'x', commandMode: 'prompt', ...extra } }) as unknown as RenderableMessage
+    expect(messageTime(queued({}))).toBe('09:05:03')
+    expect(messageTime(queued({ queuedAt: new Date(2026, 11, 28, 9, 4, 50).toISOString() }))).toBe('09:04:50')
+    expect(messageTime(queued({ commandMode: 'task-notification' }))).toBeNull()
+    expect(messageTime(queued({ isMeta: true }))).toBeNull()
+  })
+
+  test('una imagen sola lleva hora; tras un texto cuelga de él', () => {
+    const image = msg('user', { type: 'image', source: {} })
+    expect(messageTime(image)).toBe('09:05:03')
+    expect(messageTime(image, true)).toBeNull()
+  })
+
   test('resultados, avisos y fechas rotas no llevan hora', () => {
     expect(messageTime(msg('user', { type: 'tool_result', tool_use_id: 'x' }))).toBeNull()
     expect(messageTime(msg('user', { type: 'text', text: INTERRUPT_MESSAGE }))).toBeNull()
@@ -50,6 +65,22 @@ describe('TimeGutter', () => {
       </Box>
     )
     expect(await lines(gutter('09:05:03', child))).toBe('antes\n\n09:05:03 ● uno\n           dos\ndespués')
+  })
+
+  test('con una línea de modelo encima, la hora baja a la del mensaje', async () => {
+    const node = (
+      <Box flexDirection="column">
+        <Text>antes</Text>
+        <TimeGutter time="09:05:03" contentWidth={31} top={2}>
+          <Box marginTop={1} flexDirection="column">
+            <Text>modelo</Text>
+            <Text>● uno</Text>
+          </Box>
+        </TimeGutter>
+        <Text>después</Text>
+      </Box>
+    )
+    expect(await lines(node)).toBe('antes\n\n         modelo\n09:05:03 ● uno\ndespués')
   })
 
   test('un mensaje que no pinta nada no deja hora ni línea en blanco', async () => {
