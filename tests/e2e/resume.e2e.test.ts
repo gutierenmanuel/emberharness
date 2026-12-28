@@ -4,8 +4,10 @@
  */
 
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { readFileSync } from 'fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
+import { basename, dirname, join } from 'path'
 import { CLI, fakeEnv, findTranscript, hasCli, makeSandbox, startFakeOpenAI } from './harness.js'
+import { startTui } from './tui.js'
 
 const SESSION_ID = '99999999-aaaa-4bbb-8ccc-dddddddddddd'
 let fake: ReturnType<typeof startFakeOpenAI>
@@ -54,5 +56,40 @@ describe.skipIf(!hasCli)('resume e2e', () => {
     const after = readFileSync(transcript!, 'utf8')
     expect(after.length).toBeGreaterThan(sizeBefore)
     expect(after).toContain('SEGUNDA_PREGUNTA_XYZ')
+  }, 150_000)
+
+  test('/resume <alias> reanuda la sesión que lo llevaba y explica cuando no puede', async () => {
+    const { configDir, cwd } = makeSandbox()
+    await run(['PRIMERA_PREGUNTA_ABC', '--session-id', SESSION_ID], configDir, cwd)
+    const transcript = findTranscript(configDir, SESSION_ID)!
+    const alias = { animal: 'elefante', adjective: 'verde', emoji: '🐘', alias: 'elefante verde', cwd: '/otro/sitio' }
+    writeFileSync(join(configDir, 'session-aliases.json'), JSON.stringify({ [SESSION_ID]: alias }))
+
+    const open = () => startTui({ ...fakeEnv(fake.baseUrl, configDir), XDG_RUNTIME_DIR: configDir }, cwd)
+
+    let tui = open()
+    try {
+      await tui.waitFor('❯')
+      tui.line('/resume gato negro')
+      await tui.waitFor('No hay ninguna sesión con el alias «gato negro»')
+      tui.line('/resume elefante verde')
+      await tui.waitFor('PRIMERA_PREGUNTA_ABC')
+    } finally {
+      await tui.stop()
+    }
+
+    // El mismo transcript en otro proyecto: no se puede reanudar aquí, dice desde dónde.
+    await run(['OTRA_SESION', '--session-id', '11111111-2222-4333-8444-555555555555'], configDir, cwd)
+    const other = join(dirname(dirname(transcript)), '-otro-sitio')
+    mkdirSync(other, { recursive: true })
+    renameSync(transcript, join(other, basename(transcript)))
+    tui = open()
+    try {
+      await tui.waitFor('❯')
+      tui.line('/resume elefante verde')
+      await tui.waitFor('es de otro directorio')
+    } finally {
+      await tui.stop()
+    }
   }, 150_000)
 })

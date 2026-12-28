@@ -15,10 +15,13 @@ import { Box, Text } from '../../ink.js';
 import type { LocalJSXCommandCall } from '../../types/command.js';
 import type { LogOption } from '../../types/logs.js';
 import { agenticSessionSearch } from '../../utils/agenticSessionSearch.js';
+import { quote } from '../../utils/bash/shellQuote.js';
 import { checkCrossProjectResume } from '../../utils/crossProjectResume.js';
+import { getClaudeConfigHomeDir } from '../../utils/envUtils.js';
 import { getWorktreePaths } from '../../utils/getWorktreePaths.js';
 import { logError } from '../../utils/log.js';
 import { getLastSessionLog, getSessionIdFromLog, isCustomTitleEnabled, isLiteLog, loadAllProjectsMessageLogs, loadFullLog, loadSameRepoMessageLogs, searchSessionsByCustomTitle } from '../../utils/sessionStorage.js';
+import { formatUnknownAlias, looksLikeAlias, resolveResumeAlias } from '../../utils/sessionAliasResume.js';
 import { validateUuid } from '../../utils/uuid.js';
 type ResumeResult = {
   resultType: 'sessionNotFound';
@@ -263,6 +266,31 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
       });
       return <ResumeError message={message} args={arg} onDone={() => onDone(message)} />;
     }
+  }
+
+  // Next, try a spoken session alias ("elefante verde"), same resolver as `--resume <alias>`
+  const aliasHit = resolveResumeAlias(arg, getClaudeConfigHomeDir());
+  const aliasSessionId = aliasHit.kind === 'ok' ? validateUuid(aliasHit.sessionId) : null;
+  if (aliasHit.kind === 'ok' && aliasSessionId) {
+    if (aliasSessionId === getSessionId()) {
+      const message = `Ya estás en la sesión «${aliasHit.alias}».`;
+      return <ResumeError message={message} args={arg} onDone={() => onDone(message)} />;
+    }
+    const log = logs.find(l => getSessionIdFromLog(l) === aliasSessionId);
+    const fullLog = log ? isLiteLog(log) ? await loadFullLog(log) : log : await getLastSessionLog(aliasSessionId);
+    if (fullLog) {
+      void onResume(aliasSessionId, fullLog, 'slash_command_title');
+      return null;
+    }
+
+    // Its transcript belongs to another project directory: it has to be resumed from there
+    const command = `${aliasHit.cwd ? `cd ${quote([aliasHit.cwd])} && ` : ''}emberh --resume ${aliasSessionId}`;
+    const message = `La sesión «${aliasHit.alias}» es de otro directorio. Para reanudarla: ${command}`;
+    return <ResumeError message={message} args={arg} onDone={() => onDone(message)} />;
+  }
+  if (aliasHit.kind === 'none' && looksLikeAlias(arg)) {
+    const message = formatUnknownAlias(arg, aliasHit.available, '/resume');
+    return <ResumeError message={message} args={arg} onDone={() => onDone(message)} />;
   }
 
   // No match found - show error
