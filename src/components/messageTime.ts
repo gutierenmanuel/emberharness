@@ -3,6 +3,11 @@ import { INTERRUPT_MESSAGE, INTERRUPT_MESSAGE_FOR_TOOL_USE } from '../utils/mess
 
 /** Ancho de la columna de la hora: «HH:MM:SS» y un espacio. */
 export const TIME_GUTTER_WIDTH = 9
+/**
+ * Sangría de más para el aviso «run in background», que ya trae 5: comparte línea con el contador en marcha
+ * y así empieza donde acaba la columna.
+ */
+export const RUNNING_HINT_INDENT = TIME_GUTTER_WIDTH - 5
 /** Por debajo de este ancho de terminal la columna no se pinta. */
 export const TIME_GUTTER_MIN_COLUMNS = 60
 
