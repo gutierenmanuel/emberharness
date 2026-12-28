@@ -4,8 +4,8 @@ import { Box, Text } from '../ink.js'
 import type { RenderableMessage } from '../types/message.js'
 import { INTERRUPT_MESSAGE } from '../utils/messages.js'
 import { renderToString } from '../utils/staticRender.js'
-import { deltaFromPrevious, formatDelta, messageTime } from './messageTime.js'
-import { NestedTimeGutter, TimeGutter } from './TimeGutter.js'
+import { deltaFromPrevious, formatDelta, lastVisibleTime, messageTime } from './messageTime.js'
+import { NestedTimeGutter, RunningDelta, TimeGutter } from './TimeGutter.js'
 
 const timestamp = new Date(2026, 11, 28, 9, 5, 3).toISOString()
 const msg = (type: string, block: unknown, extra = {}) =>
@@ -50,6 +50,12 @@ describe('delta', () => {
   const tool = (s: number) => msg('assistant', { type: 'tool_use', name: 'Read' }, { timestamp: at(s) })
   const result = (s: number) => msg('user', { type: 'tool_result', tool_use_id: 'x' }, { timestamp: at(s) })
   const closed = () => false
+
+  test('el contador en marcha arranca en la última hora visible', () => {
+    const list = [said('user', 0), tool(5), result(40)]
+    expect(lastVisibleTime(list, list.length, closed)?.toISOString()).toBe(at(5))
+    expect(lastVisibleTime([result(1)], 1, closed)).toBeNull()
+  })
 
   test('formato', () => {
     expect([0, 1, 59, 60, 243, 3599, 3720, 86400 * 2 + 3600 * 5].map(s => formatDelta(s))).toEqual([
@@ -129,6 +135,20 @@ describe('TimeGutter', () => {
     )
     expect(await lines(node(<Box marginTop={1}><Text>● uno</Text></Box>))).toBe('antes\n    +12s\n09:05:03 ● uno\ndespués')
     expect(await lines(node(null))).toBe('antes\ndespués')
+  })
+
+  test('el contador en marcha se pinta en la línea en blanco de debajo, sin ocupar altura', async () => {
+    const node = (since: Date) => (
+      <Box flexDirection="column">
+        <Text>antes</Text>
+        <RunningDelta since={since} />
+        <Box marginTop={1}>
+          <Text>spinner</Text>
+        </Box>
+      </Box>
+    )
+    expect(await lines(node(new Date(Date.now() - 243_000)))).toMatch(/^antes\n  \+4m0[34]s\nspinner$/)
+    expect(await lines(node(new Date(Date.now() + 5000)))).toBe('antes\n\nspinner')
   })
 
   test('un mensaje que no pinta nada no deja hora ni línea en blanco', async () => {

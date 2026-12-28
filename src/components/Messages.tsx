@@ -42,8 +42,8 @@ import { isNullRenderingAttachment } from './messages/nullRenderingAttachments.j
 import { OffscreenFreeze } from './OffscreenFreeze.js';
 import type { ToolUseConfirm } from './permissions/PermissionRequest.js';
 import { StatusNotices } from './StatusNotices.js';
-import { deltaFromPrevious, messageTime, TIME_GUTTER_MIN_COLUMNS, TIME_GUTTER_WIDTH } from './messageTime.js';
-import { TimeGutter, TurnTotal } from './TimeGutter.js';
+import { deltaFromPrevious, lastVisibleTime, messageTime, TIME_GUTTER_MIN_COLUMNS, TIME_GUTTER_WIDTH } from './messageTime.js';
+import { RunningDelta, TimeGutter, TurnTotal } from './TimeGutter.js';
 import { lastAssistantUuid, turnTotals } from './turnTotal.js';
 import { TerminalSizeContext } from '../ink/components/TerminalSizeContext.js';
 import type { JumpHandle } from './VirtualMessageList.js';
@@ -232,6 +232,8 @@ type Props = {
   isLoading: boolean;
   /** false al ver a un subagente: su encargo no es un mensaje de la persona. */
   showTurnTotals?: boolean;
+  /** El modelo trabaja y debajo del historial está su spinner: se pinta el contador en marcha. */
+  isWorking?: boolean;
   /** In transcript mode, hide all thinking blocks except the last one */
   hidePastThinking?: boolean;
   /** Streaming thinking content (live updates, not frozen) */
@@ -362,6 +364,7 @@ const MessagesImpl = ({
   hideLogo = false,
   isLoading,
   showTurnTotals = true,
+  isWorking = false,
   hidePastThinking = false,
   streamingThinking,
   streamingText,
@@ -633,6 +636,8 @@ const MessagesImpl = ({
   if (!isLoading) finishedAnswerRef.current = lastAnswer;
   const isTurnFinished = finishedAnswerRef.current === lastAnswer;
   const totals = useMemo(() => turnTotals(normalizedMessages, isTurnFinished), [normalizedMessages, isTurnFinished]);
+  const isExpanded = (m: RenderableMessage) => verbose || isTranscriptMode || isItemExpanded(m);
+  const runningSince = gutterWidth > 0 && isWorking ? lastVisibleTime(renderableMessages, renderableMessages.length, isExpanded) : null;
   const renderMessageRow = (msg_8: RenderableMessage, index: number) => {
     const total = showTurnTotals && gutterWidth > 0 ? totals.get(msg_8.uuid) : undefined;
     const prevType = index > 0 ? renderableMessages[index - 1]?.type : undefined;
@@ -651,7 +656,7 @@ const MessagesImpl = ({
     // Per-row Provider — only 2 rows re-render on selection change.
     // Wrapped BEFORE divider branch so both return paths get it.
     const wrapped = <MessageActionsSelectedContext.Provider key={k_0} value={index === selectedIdx}>
-        {gutterWidth > 0 ? <TimeGutter time={messageTime(msg_8, isUserContinuation)} delta={deltaFromPrevious(renderableMessages, index, m => verbose || isTranscriptMode || isItemExpanded(m))} contentWidth={contentColumns} top={hasModelLine ? 2 : 1}>{row}</TimeGutter> : row}
+        {gutterWidth > 0 ? <TimeGutter time={messageTime(msg_8, isUserContinuation)} delta={deltaFromPrevious(renderableMessages, index, isExpanded)} contentWidth={contentColumns} top={hasModelLine ? 2 : 1}>{row}</TimeGutter> : row}
         {total && <TurnTotal total={total} />}
       </MessageActionsSelectedContext.Provider>;
     if (unseenDivider && index === dividerBeforeIndex) {
@@ -726,6 +731,8 @@ const MessagesImpl = ({
       {virtualScrollRuntimeGate ? <InVirtualListContext.Provider value={true}>
           <VirtualMessageList messages={renderableMessages} scrollRef={scrollRef} columns={columns} itemKey={messageKey} renderItem={renderMessageRow} onItemClick={onItemClick} isItemClickable={isItemClickable} isItemExpanded={isItemExpanded} trackStickyPrompt={trackStickyPrompt} selectedIndex={selectedIdx >= 0 ? selectedIdx : undefined} cursorNavRef={cursorNavRef} setCursor={setCursor} jumpRef={jumpRef} onSearchMatchesChange={onSearchMatchesChange} scanElement={scanElement} setPositions={setPositions} extractSearchText={extractSearchText} />
         </InVirtualListContext.Provider> : renderableMessages.flatMap(renderMessageRow)}
+
+      {runningSince && <RunningDelta since={runningSince} />}
 
       {streamingText && !isBriefOnly && <Box alignItems="flex-start" flexDirection="row" marginTop={1} paddingLeft={gutterWidth} width="100%">
           <Box flexDirection="row">
