@@ -1,8 +1,8 @@
 import type { RenderableMessage } from '../types/message.js'
 import { INTERRUPT_MESSAGE, INTERRUPT_MESSAGE_FOR_TOOL_USE } from '../utils/messages.js'
 
-/** Ancho de la columna de la hora: «HH:MM» y un espacio. */
-export const TIME_GUTTER_WIDTH = 6
+/** Ancho de la columna de la hora: «HH:MM:SS» y un espacio. */
+export const TIME_GUTTER_WIDTH = 9
 /** Por debajo de este ancho de terminal la columna no se pinta. */
 export const TIME_GUTTER_MIN_COLUMNS = 60
 
@@ -33,10 +33,10 @@ function hasOwnTime(msg: RenderableMessage): boolean {
   }
 }
 
-/** Hora local «HH:MM» de lo que dice la persona, lo que responde el modelo y cada herramienta; null en el resto. */
+/** Hora local «HH:MM:SS» de lo que dice la persona, lo que responde el modelo y cada herramienta; null en el resto. */
 export function messageTime(msg: RenderableMessage): string | null {
   if (!hasOwnTime(msg)) return null
   const date = new Date((msg as { timestamp?: string }).timestamp ?? NaN)
   if (Number.isNaN(date.getTime())) return null
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  return [date.getHours(), date.getMinutes(), date.getSeconds()].map(n => String(n).padStart(2, '0')).join(':')
 }
