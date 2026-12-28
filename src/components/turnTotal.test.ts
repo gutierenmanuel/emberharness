@@ -61,4 +61,24 @@ describe('turnTotals', () => {
   test('un comando local no abre turno', () => {
     expect(run([user(0, '<bash-input>ls</bash-input>'), user(1, '<bash-stdout>a</bash-stdout>'), user(300, 'x', notice), says(310)]).at(-1)).toBe('')
   })
+
+  test('--continue tras un turno cortado sin respuesta no inventa un total', () => {
+    const filler = make('assistant', { type: 'text', text: 'No response requested.' }, 78, {})
+    expect(run([user(0), filler])).toEqual(['', ''])
+  })
+
+  test('/goal que sigue trabajando: el total va en la respuesta final', () => {
+    expect(run([user(0), says(10), user(12, 'Goal not met yet: x', { isMeta: true }), says(40)])).toEqual(['', '', '', '=40s'])
+  })
+
+  test('lo que la persona envía a mitad de turno', () => {
+    const queued = (s: number) =>
+      ({ type: 'attachment', uuid: `q${n++}`, timestamp: at(s + 3), attachment: { type: 'queued_command', prompt: 'x', commandMode: 'prompt', queuedAt: at(s) } }) as unknown as NormalizedMessage
+    expect(run([user(0, 'x', notice), tool(2), result(3), queued(4), says(20)]).at(-1)).toBe('=16s')
+    expect(run([user(0), tool(2), result(3), queued(4), says(20)]).at(-1)).toBe('=20s')
+  })
+
+  test('varios mensajes que salen juntos de la cola cuentan desde el primero', () => {
+    expect(run([user(30, 'a', { queuedAt: at(0) }), user(30, 'b', { queuedAt: at(20) }), says(50)])).toEqual(['', '', '=50s'])
+  })
 })

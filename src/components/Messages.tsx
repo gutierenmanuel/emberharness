@@ -230,6 +230,8 @@ type Props = {
   /** Hide the logo/header - used for subagent zoom view */
   hideLogo?: boolean;
   isLoading: boolean;
+  /** false al ver a un subagente: su encargo no es un mensaje de la persona. */
+  showTurnTotals?: boolean;
   /** In transcript mode, hide all thinking blocks except the last one */
   hidePastThinking?: boolean;
   /** Streaming thinking content (live updates, not frozen) */
@@ -359,6 +361,7 @@ const MessagesImpl = ({
   onOpenRateLimitOptions,
   hideLogo = false,
   isLoading,
+  showTurnTotals = true,
   hidePastThinking = false,
   streamingThinking,
   streamingText,
@@ -631,7 +634,7 @@ const MessagesImpl = ({
   const isTurnFinished = finishedAnswerRef.current === lastAnswer;
   const totals = useMemo(() => turnTotals(normalizedMessages, isTurnFinished), [normalizedMessages, isTurnFinished]);
   const renderMessageRow = (msg_8: RenderableMessage, index: number) => {
-    const total = gutterWidth > 0 ? totals.get(msg_8.uuid) : undefined;
+    const total = showTurnTotals && gutterWidth > 0 ? totals.get(msg_8.uuid) : undefined;
     const prevType = index > 0 ? renderableMessages[index - 1]?.type : undefined;
     const isUserContinuation = msg_8.type === 'user' && prevType === 'user';
     // hasContentAfter is only consumed for collapsed_read_search groups;
