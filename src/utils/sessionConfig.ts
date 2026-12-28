@@ -31,7 +31,7 @@ export type SessionConfigOrigin = 'tool' | 'socket'
 export const PERMISSION_MODE_VALUES = ['default', 'plan', 'acceptEdits', 'dontAsk', 'auto', 'bypassPermissions'] as const
 /** Modos que dan más poder al agente: piden confirmación. */
 export const RAISING_PERMISSION_MODES: readonly string[] = ['acceptEdits', 'dontAsk', 'auto', 'bypassPermissions']
-export const EFFORT_VALUES = ['low', 'medium', 'high', 'max', 'auto'] as const
+export const EFFORT_VALUES = ['low', 'medium', 'high', 'xhigh', 'max', 'auto'] as const
 
 type SetAppState = (f: (prev: AppState) => AppState) => void
 export type SessionConfigHost = { getAppState: () => AppState; setAppState: SetAppState }
