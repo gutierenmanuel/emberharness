@@ -1,7 +1,8 @@
 import * as React from 'react';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
-import { Box, NoSelect, Text } from '../ink.js';
-import { TIME_GUTTER_WIDTH, type TimeDelta } from './messageTime.js';
+import { Box, NoSelect, Text, useAnimationFrame } from '../ink.js';
+import { OffscreenFreeze } from './OffscreenFreeze.js';
+import { deltaBetweenDates, TIME_GUTTER_WIDTH, type TimeDelta } from './messageTime.js';
 
 type Props = {
   time: string | null;
@@ -13,6 +14,14 @@ type Props = {
   top?: number;
   children: React.ReactNode;
 };
+
+function DeltaText({
+  delta
+}: {
+  delta: TimeDelta;
+}): React.ReactNode {
+  return <Text dimColor={!delta.slow} color={delta.slow ? 'warning' : undefined}>{delta.text}</Text>;
+}
 
 const InTimeGutterContext = React.createContext(false);
 
@@ -31,7 +40,7 @@ export function TimeGutter({
   return <Box flexDirection="row" alignItems="flex-start" overflow={time ? 'hidden' : undefined}>
       <NoSelect fromLeftEdge width={TIME_GUTTER_WIDTH} flexShrink={0} flexDirection="column" height={top + 1} marginBottom={-(top + 1)}>
         <Box height={top} width={TIME_GUTTER_WIDTH - 1} justifyContent="flex-end">
-          {time && delta && <Text dimColor={!delta.slow} color={delta.slow ? 'warning' : undefined}>{delta.text}</Text>}
+          {time && delta && <DeltaText delta={delta} />}
         </Box>
         {time && <Text dimColor>{time}</Text>}
       </NoSelect>
@@ -71,4 +80,32 @@ export function TurnTotal({
       </Box>
       <Text dimColor> en total, desde tu mensaje</Text>
     </NoSelect>;
+}
+
+/**
+ * Tiempo que lleva en marcha lo último del historial, segundo a segundo. Se pinta sobre la línea en blanco
+ * que deja lo que venga debajo (el spinner o el texto que va llegando), la misma donde quedará fijo el
+ * tiempo al llegar la siguiente hora: no ocupa altura ni mueve nada. OffscreenFreeze va dentro de la caja de
+ * una línea: por fuera mediría 0 y el renderizador no lo pintaría.
+ */
+export function RunningDelta({
+  since
+}: {
+  since: Date;
+}): React.ReactNode {
+  return <Box height={1} marginBottom={-1} flexShrink={0}>
+      <OffscreenFreeze><RunningDeltaText since={since} /></OffscreenFreeze>
+    </Box>;
+}
+
+function RunningDeltaText({
+  since
+}: {
+  since: Date;
+}): React.ReactNode {
+  const [ref] = useAnimationFrame(200);
+  const delta = deltaBetweenDates(since, new Date());
+  return <Box ref={ref} height={1} width={TIME_GUTTER_WIDTH - 1} justifyContent="flex-end">
+      {delta && <DeltaText delta={delta} />}
+    </Box>;
 }

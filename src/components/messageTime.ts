@@ -3,6 +3,11 @@ import { INTERRUPT_MESSAGE, INTERRUPT_MESSAGE_FOR_TOOL_USE } from '../utils/mess
 
 /** Ancho de la columna de la hora: «HH:MM:SS» y un espacio. */
 export const TIME_GUTTER_WIDTH = 9
+/**
+ * Sangría de más para el aviso «run in background», que ya trae 5: comparte línea con el contador en marcha
+ * y así empieza donde acaba la columna.
+ */
+export const RUNNING_HINT_INDENT = TIME_GUTTER_WIDTH - 5
 /** Por debajo de este ancho de terminal la columna no se pinta. */
 export const TIME_GUTTER_MIN_COLUMNS = 60
 
@@ -99,11 +104,35 @@ export function formatDelta(seconds: number, sign = '+'): string | null {
  */
 export function deltaBetween(prev: Date | null, msg: RenderableMessage, isUserContinuation = false): TimeDelta | null {
   const date = messageDate(msg, isUserContinuation)
-  if (!prev || !date) return null
+  const delta = prev && date && deltaBetweenDates(prev, date)
+  const isPerson = msg.type === 'user' || msg.type === 'attachment'
+  return delta ? { ...delta, slow: delta.slow && !isPerson } : null
+}
+
+export function deltaBetweenDates(prev: Date, date: Date): TimeDelta | null {
   const seconds = Math.floor(date.getTime() / 1000) - Math.floor(prev.getTime() / 1000)
   const text = formatDelta(seconds)
-  const isPerson = msg.type === 'user' || msg.type === 'attachment'
-  return text ? { text, slow: seconds >= SLOW_SECONDS && !isPerson } : null
+  return text ? { text, slow: seconds >= SLOW_SECONDS } : null
+}
+
+function isContinuation(messages: RenderableMessage[], i: number): boolean {
+  return messages[i]?.type === 'user' && messages[i - 1]?.type === 'user'
+}
+
+/** Última hora que se ve en el historial antes del mensaje `end`. */
+export function lastVisibleTime(
+  messages: RenderableMessage[],
+  end: number,
+  isExpanded: (msg: RenderableMessage) => boolean,
+): Date | null {
+  for (let i = end - 1; i >= 0; i--) {
+    const msg = messages[i]!
+    // Un grupo desplegado enseña la hora de cada herramienta: la de encima es la última.
+    const last = msg.type === 'collapsed_read_search' && isExpanded(msg) ? groupToolUses(msg).at(-1) : undefined
+    const date = messageDate(last ?? msg, isContinuation(messages, i))
+    if (date) return date
+  }
+  return null
 }
 
 /** Tiempo desde la hora anterior del historial hasta la del mensaje `index`. */
@@ -112,17 +141,10 @@ export function deltaFromPrevious(
   index: number,
   isExpanded: (msg: RenderableMessage) => boolean,
 ): TimeDelta | null {
-  const continues = (i: number) => messages[i]?.type === 'user' && messages[i - 1]?.type === 'user'
   const msg = messages[index]
-  if (!msg || !messageDate(msg, continues(index))) return null
-  for (let i = index - 1; i >= 0; i--) {
-    const prev = messages[i]!
-    // Un grupo desplegado enseña la hora de cada herramienta: la de encima es la última.
-    const last = prev.type === 'collapsed_read_search' && isExpanded(prev) ? groupToolUses(prev).at(-1) : undefined
-    const date = messageDate(last ?? prev, continues(i))
-    if (date) return deltaBetween(date, msg, continues(index))
-  }
-  return null
+  const continues = isContinuation(messages, index)
+  if (!msg || !messageDate(msg, continues)) return null
+  return deltaBetween(lastVisibleTime(messages, index, isExpanded), msg, continues)
 }
 
 /** Tiempo entre dos herramientas seguidas de un grupo desplegado. */
