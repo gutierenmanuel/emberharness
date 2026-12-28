@@ -894,7 +894,8 @@ async function* runShellCommand({
     },
     preventCwdChanges,
     shouldUseSandbox: shouldUseSandbox(input),
-    shouldAutoBackground
+    shouldAutoBackground,
+    metricsId: toolUseId
   });
 
   // Start the command execution

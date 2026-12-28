@@ -44,6 +44,7 @@ import type { ToolUseConfirm } from './permissions/PermissionRequest.js';
 import { StatusNotices } from './StatusNotices.js';
 import { deltaFromPrevious, messageTime, TIME_GUTTER_MIN_COLUMNS, TIME_GUTTER_WIDTH } from './messageTime.js';
 import { TimeGutter, TurnTotal } from './TimeGutter.js';
+import { CommandCost, commandMetricsOf } from './CommandCost.js';
 import { lastAssistantUuid, turnTotals } from './turnTotal.js';
 import { TerminalSizeContext } from '../ink/components/TerminalSizeContext.js';
 import type { JumpHandle } from './VirtualMessageList.js';
@@ -644,8 +645,10 @@ const MessagesImpl = ({
     // streaming instead of waiting for the block to finalize.
     const hasContentAfter = msg_8.type === 'collapsed_read_search' && (!!streamingText || hasContentAfterIndex(renderableMessages, index, tools, streamingToolUseIDs));
     const k_0 = messageKey(msg_8);
-    const row = <MessageRow key={k_0} message={msg_8} isUserContinuation={isUserContinuation} hasContentAfter={hasContentAfter} tools={tools} commands={commands} verbose={verbose || isItemExpanded(msg_8) || cursor?.expanded === true && index === selectedIdx} inProgressToolUseIDs={inProgressToolUseIDs} streamingToolUseIDs={streamingToolUseIDs} screen={screen} canAnimate={canAnimate} onOpenRateLimitOptions={onOpenRateLimitOptions} lastThinkingBlockId={lastThinkingBlockId} latestBashOutputUUID={latestBashOutputUUID} columns={contentColumns} isLoading={isLoading} lookups={lookups_0} />;
+    const commandMetrics = commandMetricsOf(msg_8 as NormalizedMessage);
+    const messageRow = <MessageRow key={k_0} message={msg_8} isUserContinuation={isUserContinuation} hasContentAfter={hasContentAfter} tools={tools} commands={commands} verbose={verbose || isItemExpanded(msg_8) || cursor?.expanded === true && index === selectedIdx} inProgressToolUseIDs={inProgressToolUseIDs} streamingToolUseIDs={streamingToolUseIDs} screen={screen} canAnimate={canAnimate} onOpenRateLimitOptions={onOpenRateLimitOptions} lastThinkingBlockId={lastThinkingBlockId} latestBashOutputUUID={latestBashOutputUUID} columns={contentColumns} isLoading={isLoading} lookups={lookups_0} />;
 
+    const row = commandMetrics ? <Box flexDirection="column">{messageRow}<CommandCost metrics={[commandMetrics]} /></Box> : messageRow;
     // En el transcript, las respuestas llevan encima una línea con el modelo (hasMetadata en MessageRow).
     const hasModelLine = isTranscriptMode && msg_8.type === 'assistant' && msg_8.message.content.some(c_0 => c_0.type === 'text');
     // Per-row Provider — only 2 rows re-render on selection change.
