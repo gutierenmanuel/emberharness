@@ -1,4 +1,4 @@
-import type { RenderableMessage } from '../types/message.js'
+import type { CollapsedReadSearchGroup, NormalizedAssistantMessage, RenderableMessage } from '../types/message.js'
 import { INTERRUPT_MESSAGE, INTERRUPT_MESSAGE_FOR_TOOL_USE } from '../utils/messages.js'
 
 /** Ancho de la columna de la hora: «HH:MM:SS» y un espacio. */
@@ -45,12 +45,82 @@ function hasOwnTime(msg: RenderableMessage, isUserContinuation: boolean): boolea
   }
 }
 
-/** Hora local «HH:MM:SS» de lo que dice la persona, lo que responde el modelo y cada herramienta; null en el resto. */
-export function messageTime(msg: RenderableMessage, isUserContinuation = false): string | null {
+function messageDate(msg: RenderableMessage, isUserContinuation = false): Date | null {
   if (!hasOwnTime(msg, isUserContinuation)) return null
   const queuedAt =
     msg.type === 'attachment' && msg.attachment.type === 'queued_command' ? msg.attachment.queuedAt : undefined
   const date = new Date(queuedAt ?? (msg as { timestamp?: string }).timestamp ?? NaN)
-  if (Number.isNaN(date.getTime())) return null
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+/** Hora local «HH:MM:SS» de lo que dice la persona, lo que responde el modelo y cada herramienta; null en el resto. */
+export function messageTime(msg: RenderableMessage, isUserContinuation = false): string | null {
+  const date = messageDate(msg, isUserContinuation)
+  if (!date) return null
   return [date.getHours(), date.getMinutes(), date.getSeconds()].map(n => String(n).padStart(2, '0')).join(':')
+}
+
+/** Herramientas de un grupo plegado, en orden. */
+export function groupToolUses(group: CollapsedReadSearchGroup): NormalizedAssistantMessage[] {
+  return group.messages.flatMap((m: RenderableMessage) =>
+    m.type === 'assistant' ? [m] : m.type === 'grouped_tool_use' ? m.messages : [],
+  )
+}
+
+export type TimeDelta = { text: string; slow: boolean }
+
+/** A partir de aquí el tiempo se resalta: es donde más se tarda. */
+const SLOW_SECONDS = 30
+
+/** «+12s», «+4m03s», «+1h02m» o «+2d05h» (7 celdas como mucho hasta 99 días); null por debajo de un segundo. */
+export function formatDelta(seconds: number): string | null {
+  if (!(seconds >= 1)) return null
+  const two = (n: number) => String(n).padStart(2, '0')
+  if (seconds < 60) return `+${seconds}s`
+  const minutes = Math.floor(seconds / 60)
+  if (minutes < 60) return `+${minutes}m${two(seconds % 60)}s`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `+${hours}h${two(minutes % 60)}m`
+  return `+${Math.floor(hours / 24)}d${two(hours % 24)}h`
+}
+
+/**
+ * Tiempo entre dos horas del historial. Resta segundos enteros para que cuadre con las horas que se ven.
+ * Lo que tarda en escribir la persona no se resalta. Si la hora va hacia atrás (un mensaje enviado mientras
+ * corría la herramienta de encima) no hay delta.
+ */
+export function deltaBetween(prev: Date | null, msg: RenderableMessage, isUserContinuation = false): TimeDelta | null {
+  const date = messageDate(msg, isUserContinuation)
+  if (!prev || !date) return null
+  const seconds = Math.floor(date.getTime() / 1000) - Math.floor(prev.getTime() / 1000)
+  const text = formatDelta(seconds)
+  const isPerson = msg.type === 'user' || msg.type === 'attachment'
+  return text ? { text, slow: seconds >= SLOW_SECONDS && !isPerson } : null
+}
+
+/** Tiempo desde la hora anterior del historial hasta la del mensaje `index`. */
+export function deltaFromPrevious(
+  messages: RenderableMessage[],
+  index: number,
+  isExpanded: (msg: RenderableMessage) => boolean,
+): TimeDelta | null {
+  const continues = (i: number) => messages[i]?.type === 'user' && messages[i - 1]?.type === 'user'
+  const msg = messages[index]
+  if (!msg || !messageDate(msg, continues(index))) return null
+  for (let i = index - 1; i >= 0; i--) {
+    const prev = messages[i]!
+    // Un grupo desplegado enseña la hora de cada herramienta: la de encima es la última.
+    const last = prev.type === 'collapsed_read_search' && isExpanded(prev) ? groupToolUses(prev).at(-1) : undefined
+    const date = messageDate(last ?? prev, continues(i))
+    if (date) return deltaBetween(date, msg, continues(index))
+  }
+  return null
+}
+
+/** Tiempo entre dos herramientas seguidas de un grupo desplegado. */
+export function deltaInGroup(
+  prev: NormalizedAssistantMessage | undefined,
+  msg: NormalizedAssistantMessage,
+): TimeDelta | null {
+  return prev ? deltaBetween(messageDate(prev), msg) : null
 }

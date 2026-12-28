@@ -4,7 +4,7 @@ import { Box, Text } from '../ink.js'
 import type { RenderableMessage } from '../types/message.js'
 import { INTERRUPT_MESSAGE } from '../utils/messages.js'
 import { renderToString } from '../utils/staticRender.js'
-import { messageTime } from './messageTime.js'
+import { deltaFromPrevious, formatDelta, messageTime } from './messageTime.js'
 import { NestedTimeGutter, TimeGutter } from './TimeGutter.js'
 
 const timestamp = new Date(2026, 11, 28, 9, 5, 3).toISOString()
@@ -41,6 +41,40 @@ describe('messageTime', () => {
     expect(messageTime(msg('user', { type: 'text', text: '<local-command-stdout>x</local-command-stdout>' }))).toBeNull()
     expect(messageTime(msg('assistant', { type: 'thinking', thinking: 'x' }))).toBeNull()
     expect(messageTime(msg('assistant', { type: 'text', text: 'x' }, { timestamp: 'nada' }))).toBeNull()
+  })
+})
+
+describe('delta', () => {
+  const at = (s: number) => new Date(2026, 11, 28, 9, 0, 0, s * 1000).toISOString()
+  const said = (type: string, s: number) => msg(type, { type: 'text', text: 'x' }, { timestamp: at(s) })
+  const tool = (s: number) => msg('assistant', { type: 'tool_use', name: 'Read' }, { timestamp: at(s) })
+  const result = (s: number) => msg('user', { type: 'tool_result', tool_use_id: 'x' }, { timestamp: at(s) })
+  const closed = () => false
+
+  test('formato', () => {
+    expect([0, 1, 59, 60, 243, 3599, 3720, 86400 * 2 + 3600 * 5].map(formatDelta)).toEqual([
+      null, '+1s', '+59s', '+1m00s', '+4m03s', '+59m59s', '+1h02m', '+2d05h',
+    ])
+    expect(formatDelta(-3)).toBeNull()
+  })
+
+  test('cuenta desde la hora anterior, salta lo que no lleva hora y cuadra con los segundos que se ven', () => {
+    const list = [said('user', 0), tool(4.9), result(40), said('assistant', 45.1)]
+    expect(list.map((_, i) => deltaFromPrevious(list, i, closed)?.text)).toEqual([undefined, '+4s', undefined, '+41s'])
+  })
+
+  test('resalta lo lento, no lo que tarda la persona; hacia atrás no hay delta', () => {
+    const list = [said('assistant', 100), said('user', 200), said('assistant', 230), said('assistant', 220)]
+    expect(list.map((_, i) => deltaFromPrevious(list, i, closed))).toEqual([
+      null, { text: '+1m40s', slow: false }, { text: '+30s', slow: true }, null,
+    ])
+  })
+
+  test('tras un grupo desplegado cuenta desde su última herramienta', () => {
+    const group = { type: 'collapsed_read_search', timestamp: at(10), messages: [tool(10), tool(25)] } as unknown as RenderableMessage
+    const list = [group, said('assistant', 30)]
+    expect(deltaFromPrevious(list, 1, closed)?.text).toBe('+20s')
+    expect(deltaFromPrevious(list, 1, () => true)?.text).toBe('+5s')
   })
 })
 
@@ -81,6 +115,20 @@ describe('TimeGutter', () => {
       </Box>
     )
     expect(await lines(node)).toBe('antes\n\n         modelo\n09:05:03 ● uno\ndespués')
+  })
+
+  test('el delta va en la línea en blanco de encima, alineado a la derecha y sin añadir altura', async () => {
+    const node = (child: React.ReactNode) => (
+      <Box flexDirection="column">
+        <Text>antes</Text>
+        <TimeGutter time="09:05:03" delta={{ text: '+12s', slow: false }} contentWidth={31}>
+          {child}
+        </TimeGutter>
+        <Text>después</Text>
+      </Box>
+    )
+    expect(await lines(node(<Box marginTop={1}><Text>● uno</Text></Box>))).toBe('antes\n    +12s\n09:05:03 ● uno\ndespués')
+    expect(await lines(node(null))).toBe('antes\ndespués')
   })
 
   test('un mensaje que no pinta nada no deja hora ni línea en blanco', async () => {

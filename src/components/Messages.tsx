@@ -42,7 +42,7 @@ import { isNullRenderingAttachment } from './messages/nullRenderingAttachments.j
 import { OffscreenFreeze } from './OffscreenFreeze.js';
 import type { ToolUseConfirm } from './permissions/PermissionRequest.js';
 import { StatusNotices } from './StatusNotices.js';
-import { messageTime, TIME_GUTTER_MIN_COLUMNS, TIME_GUTTER_WIDTH } from './messageTime.js';
+import { deltaFromPrevious, messageTime, TIME_GUTTER_MIN_COLUMNS, TIME_GUTTER_WIDTH } from './messageTime.js';
 import { TimeGutter } from './TimeGutter.js';
 import { TerminalSizeContext } from '../ink/components/TerminalSizeContext.js';
 import type { JumpHandle } from './VirtualMessageList.js';
@@ -640,7 +640,7 @@ const MessagesImpl = ({
     // Per-row Provider — only 2 rows re-render on selection change.
     // Wrapped BEFORE divider branch so both return paths get it.
     const wrapped = <MessageActionsSelectedContext.Provider key={k_0} value={index === selectedIdx}>
-        {gutterWidth > 0 ? <TimeGutter time={messageTime(msg_8, isUserContinuation)} contentWidth={contentColumns} top={hasModelLine ? 2 : 1}>{row}</TimeGutter> : row}
+        {gutterWidth > 0 ? <TimeGutter time={messageTime(msg_8, isUserContinuation)} delta={deltaFromPrevious(renderableMessages, index, m => verbose || isTranscriptMode || isItemExpanded(m))} contentWidth={contentColumns} top={hasModelLine ? 2 : 1}>{row}</TimeGutter> : row}
       </MessageActionsSelectedContext.Provider>;
     if (unseenDivider && index === dividerBeforeIndex) {
       return [<Box key="unseen-divider" marginTop={1}>
