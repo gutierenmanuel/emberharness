@@ -1,4 +1,6 @@
 import { describe, expect, test } from 'bun:test'
+import { applySessionConfig } from '../../utils/sessionConfig.js'
+import { planResume } from './resumeOp.js'
 import { SessionConfigTool } from './SessionConfigTool.js'
 
 const perm = (input: { op: string; value?: string | boolean | number }) =>
@@ -31,5 +33,26 @@ describe('SessionConfig checkPermissions', () => {
     expect(SessionConfigTool.isEnabled()).toBe(true)
     if (prev === undefined) delete process.env.FNHARNESS_SESSION_CONFIG
     else process.env.FNHARNESS_SESSION_CONFIG = prev
+  })
+})
+
+describe('SessionConfig resume', () => {
+  const A = 'a9bbc836-7c8b-4ebe-b1ff-c6cf82b35c7b'
+  const self = { sessionId: '11111111-2222-4333-8444-555555555555', pid: 1 }
+  const hit = () => ({ kind: 'ok' as const, sessionId: A, alias: 'elefante verde', candidates: 1 })
+
+  test('encola el /resume de la conversación pedida, por alias o por id', () => {
+    expect(planResume('elefante', hit, [], self)).toEqual({ ok: true, command: '/resume elefante verde', label: 'elefante verde' })
+    expect(planResume(A, hit, [], self)).toMatchObject({ ok: true, command: `/resume ${A}` })
+  })
+  test('rechaza la actual, la abierta en otra terminal, la desconocida y la vacía', () => {
+    expect(planResume('elefante verde', hit, [], { sessionId: A, pid: 1 })).toMatchObject({ ok: false })
+    expect(planResume('elefante verde', hit, [{ pid: 2, sessionId: A }], self)).toMatchObject({ ok: false, error: expect.stringContaining('pid 2') })
+    expect(planResume('gato negro', () => ({ kind: 'none', available: ['🦊 zorro rojo'] }), [], self)).toMatchObject({ ok: false, error: expect.stringContaining('zorro rojo') })
+    expect(planResume(' ', hit, [], self)).toMatchObject({ ok: false })
+  })
+  test('otra sesión no puede pedirlo por el socket', async () => {
+    const r = await applySessionConfig({ op: 'resume', value: 'elefante verde', origin: 'socket', confirmed: true }, {} as never)
+    expect(r).toMatchObject({ ok: false, applied: false })
   })
 })
