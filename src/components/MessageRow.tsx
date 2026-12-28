@@ -10,7 +10,6 @@ import { type buildMessageLookups, EMPTY_STRING_SET, getProgressMessagesFromLook
 import { hasThinkingContent, Message } from './Message.js';
 import { MessageModel } from './MessageModel.js';
 import { shouldRenderStatically } from './Messages.js';
-import { MessageTimestamp } from './MessageTimestamp.js';
 import { OffscreenFreeze } from './OffscreenFreeze.js';
 export type Props = {
   message: RenderableMessage;
@@ -266,7 +265,7 @@ function MessageRowImpl(t0) {
   }
   let t9;
   if ($[57] !== displayMsg || $[58] !== isTranscriptMode) {
-    t9 = <Box flexDirection="row" justifyContent="flex-end" gap={1} marginTop={1}><MessageTimestamp message={displayMsg} isTranscriptMode={isTranscriptMode} /><MessageModel message={displayMsg} isTranscriptMode={isTranscriptMode} /></Box>;
+    t9 = <Box flexDirection="row" justifyContent="flex-end" gap={1} marginTop={1}><MessageModel message={displayMsg} isTranscriptMode={isTranscriptMode} /></Box>;
     $[57] = displayMsg;
     $[58] = isTranscriptMode;
     $[59] = t9;
