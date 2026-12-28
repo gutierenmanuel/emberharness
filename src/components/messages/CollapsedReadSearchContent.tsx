@@ -6,7 +6,7 @@ import { useMinDisplayTime } from '../../hooks/useMinDisplayTime.js';
 import { Ansi, Box, Text, useTheme } from '../../ink.js';
 import { findToolByName, type Tools } from '../../Tool.js';
 import { getReplPrimitiveTools } from '../../tools/REPLTool/primitiveTools.js';
-import type { CollapsedReadSearchGroup, NormalizedAssistantMessage } from '../../types/message.js';
+import type { CollapsedReadSearchGroup } from '../../types/message.js';
 import { uniq } from '../../utils/array.js';
 import { getToolUseIdsFromCollapsedGroup } from '../../utils/collapseReadSearch.js';
 import { getDisplayPath } from '../../utils/file.js';
@@ -17,7 +17,7 @@ import type { ThemeName } from '../../utils/theme.js';
 import { CtrlOToExpand } from '../CtrlOToExpand.js';
 import { useSelectedMessageBg } from '../messageActions.js';
 import { PrBadge } from '../PrBadge.js';
-import { messageTime } from '../messageTime.js';
+import { deltaInGroup, groupToolUses, messageTime } from '../messageTime.js';
 import { NestedTimeGutter } from '../TimeGutter.js';
 import { ToolUseLoader } from '../ToolUseLoader.js';
 
@@ -159,7 +159,6 @@ export function CollapsedReadSearchContent({
     memorySearchCount,
     memoryReadCount,
     memoryWriteCount,
-    messages: groupMessages
   } = message;
   const [theme] = useTheme();
   const toolUseIds = getToolUseIdsFromCollapsedGroup(message);
@@ -221,19 +220,12 @@ export function CollapsedReadSearchContent({
 
   // In verbose mode, render each tool use with its 1-line result summary
   if (verbose) {
-    const toolUses: NormalizedAssistantMessage[] = [];
-    for (const msg of groupMessages) {
-      if (msg.type === 'assistant') {
-        toolUses.push(msg);
-      } else if (msg.type === 'grouped_tool_use') {
-        toolUses.push(...msg.messages);
-      }
-    }
+    const toolUses = groupToolUses(message);
     return <Box flexDirection="column">
-        {toolUses.map(msg_0 => {
+        {toolUses.map((msg_0, i) => {
         const content = msg_0.message.content[0];
         if (content?.type !== 'tool_use') return null;
-        return <NestedTimeGutter key={content.id} time={messageTime(msg_0)}>
+        return <NestedTimeGutter key={content.id} time={messageTime(msg_0)} delta={deltaInGroup(toolUses[i - 1], msg_0)}>
             <VerboseToolUse content={content} tools={tools} lookups={lookups} inProgressToolUseIDs={inProgressToolUseIDs} shouldAnimate={shouldAnimate} theme={theme} />
           </NestedTimeGutter>;
       })}
