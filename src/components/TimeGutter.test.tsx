@@ -52,7 +52,7 @@ describe('delta', () => {
   const closed = () => false
 
   test('formato', () => {
-    expect([0, 1, 59, 60, 243, 3599, 3720, 86400 * 2 + 3600 * 5].map(formatDelta)).toEqual([
+    expect([0, 1, 59, 60, 243, 3599, 3720, 86400 * 2 + 3600 * 5].map(s => formatDelta(s))).toEqual([
       null, '+1s', '+59s', '+1m00s', '+4m03s', '+59m59s', '+1h02m', '+2d05h',
     ])
     expect(formatDelta(-3)).toBeNull()

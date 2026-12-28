@@ -1,4 +1,4 @@
-import type { CollapsedReadSearchGroup, NormalizedAssistantMessage, RenderableMessage } from '../types/message.js'
+import type { CollapsedReadSearchGroup, NormalizedAssistantMessage, NormalizedMessage, RenderableMessage } from '../types/message.js'
 import { INTERRUPT_MESSAGE, INTERRUPT_MESSAGE_FOR_TOOL_USE } from '../utils/messages.js'
 
 /** Ancho de la columna de la hora: «HH:MM:SS» y un espacio. */
@@ -7,7 +7,7 @@ export const TIME_GUTTER_WIDTH = 9
 export const TIME_GUTTER_MIN_COLUMNS = 60
 
 /** Salidas de comandos locales y avisos: cuelgan del mensaje anterior, que ya lleva su hora. */
-const OUTPUT_PREFIXES = ['<bash-stdout', '<bash-stderr', '<local-command-stdout', '<local-command-stderr']
+export const OUTPUT_PREFIXES = ['<bash-stdout', '<bash-stderr', '<local-command-stdout', '<local-command-stderr']
 
 function isSpokenText(text: string): boolean {
   return (
@@ -45,12 +45,20 @@ function hasOwnTime(msg: RenderableMessage, isUserContinuation: boolean): boolea
   }
 }
 
-function messageDate(msg: RenderableMessage, isUserContinuation = false): Date | null {
-  if (!hasOwnTime(msg, isUserContinuation)) return null
+/** Cuándo se envió: la hora en que entró en la cola si tuvo que esperar; si no, la del mensaje. */
+export function sentAt(msg: RenderableMessage | NormalizedMessage): Date | null {
   const queuedAt =
-    msg.type === 'attachment' && msg.attachment.type === 'queued_command' ? msg.attachment.queuedAt : undefined
+    msg.type === 'attachment' && msg.attachment.type === 'queued_command'
+      ? msg.attachment.queuedAt
+      : msg.type === 'user'
+        ? msg.queuedAt
+        : undefined
   const date = new Date(queuedAt ?? (msg as { timestamp?: string }).timestamp ?? NaN)
   return Number.isNaN(date.getTime()) ? null : date
+}
+
+function messageDate(msg: RenderableMessage, isUserContinuation = false): Date | null {
+  return hasOwnTime(msg, isUserContinuation) ? sentAt(msg) : null
 }
 
 /** Hora local «HH:MM:SS» de lo que dice la persona, lo que responde el modelo y cada herramienta; null en el resto. */
@@ -73,15 +81,15 @@ export type TimeDelta = { text: string; slow: boolean }
 const SLOW_SECONDS = 30
 
 /** «+12s», «+4m03s», «+1h02m» o «+2d05h» (7 celdas como mucho hasta 99 días); null por debajo de un segundo. */
-export function formatDelta(seconds: number): string | null {
+export function formatDelta(seconds: number, sign = '+'): string | null {
   if (!(seconds >= 1)) return null
   const two = (n: number) => String(n).padStart(2, '0')
-  if (seconds < 60) return `+${seconds}s`
+  if (seconds < 60) return `${sign}${seconds}s`
   const minutes = Math.floor(seconds / 60)
-  if (minutes < 60) return `+${minutes}m${two(seconds % 60)}s`
+  if (minutes < 60) return `${sign}${minutes}m${two(seconds % 60)}s`
   const hours = Math.floor(minutes / 60)
-  if (hours < 24) return `+${hours}h${two(minutes % 60)}m`
-  return `+${Math.floor(hours / 24)}d${two(hours % 24)}h`
+  if (hours < 24) return `${sign}${hours}h${two(minutes % 60)}m`
+  return `${sign}${Math.floor(hours / 24)}d${two(hours % 24)}h`
 }
 
 /**

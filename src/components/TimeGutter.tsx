@@ -58,3 +58,17 @@ export function NestedTimeGutter({
       <TimeGutter time={time} delta={delta} contentWidth={columns}>{children}</TimeGutter>
     </Box>;
 }
+
+/** Tiempo total del turno, en su propia línea debajo de la respuesta final. */
+export function TurnTotal({
+  total
+}: {
+  total: string;
+}): React.ReactNode {
+  return <NoSelect fromLeftEdge flexDirection="row">
+      <Box width={TIME_GUTTER_WIDTH - 1} flexShrink={0} justifyContent="flex-end">
+        <Text bold>{total}</Text>
+      </Box>
+      <Text dimColor> en total, desde tu mensaje</Text>
+    </NoSelect>;
+}
