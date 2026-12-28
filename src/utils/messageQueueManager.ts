@@ -126,7 +126,11 @@ export function recheckCommandQueue(): void {
  * Defaults priority to 'next' (processed before task notifications).
  */
 export function enqueue(command: QueuedCommand): void {
-  commandQueue.push({ ...command, priority: command.priority ?? 'next' })
+  commandQueue.push({
+    ...command,
+    priority: command.priority ?? 'next',
+    queuedAt: command.queuedAt ?? new Date().toISOString(),
+  })
   notifySubscribers()
   logOperation(
     'enqueue',

@@ -17,6 +17,8 @@ import type { ThemeName } from '../../utils/theme.js';
 import { CtrlOToExpand } from '../CtrlOToExpand.js';
 import { useSelectedMessageBg } from '../messageActions.js';
 import { PrBadge } from '../PrBadge.js';
+import { messageTime } from '../messageTime.js';
+import { NestedTimeGutter } from '../TimeGutter.js';
 import { ToolUseLoader } from '../ToolUseLoader.js';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -231,7 +233,9 @@ export function CollapsedReadSearchContent({
         {toolUses.map(msg_0 => {
         const content = msg_0.message.content[0];
         if (content?.type !== 'tool_use') return null;
-        return <VerboseToolUse key={content.id} content={content} tools={tools} lookups={lookups} inProgressToolUseIDs={inProgressToolUseIDs} shouldAnimate={shouldAnimate} theme={theme} />;
+        return <NestedTimeGutter key={content.id} time={messageTime(msg_0)}>
+            <VerboseToolUse content={content} tools={tools} lookups={lookups} inProgressToolUseIDs={inProgressToolUseIDs} shouldAnimate={shouldAnimate} theme={theme} />
+          </NestedTimeGutter>;
       })}
         {message.hookInfos && message.hookInfos.length > 0 && <>
             <Text dimColor>
