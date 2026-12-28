@@ -53,6 +53,7 @@ describe('resolveAliasToSession', () => {
     const msg = formatUnknownAlias('gato negro', ['🦊 zorro rojo'])
     expect(msg).toContain('gato negro')
     expect(msg).toContain('🦊 zorro rojo')
+    expect(formatUnknownAlias('gato negro', [], '/resume')).toContain('/resume <session id>')
   })
 })
 
@@ -89,7 +90,7 @@ describe('resolveResumeAlias (disk)', () => {
       join(cfg, 'session-aliases.json'),
       JSON.stringify({
         [A]: { alias: 'pulpo verde', animal: 'pulpo', adjective: 'verde', emoji: '🐙' },
-        [B]: { alias: 'pulpo verde', animal: 'pulpo', adjective: 'verde', emoji: '🐙' },
+        [B]: { alias: 'pulpo verde', animal: 'pulpo', adjective: 'verde', emoji: '🐙', cwd: '/p2' },
         [C]: { alias: 'pulpo verde', animal: 'pulpo', adjective: 'verde', emoji: '🐙' },
       }),
     )
@@ -102,6 +103,7 @@ describe('resolveResumeAlias (disk)', () => {
     // C has no transcript on disk.
     const r = resolveResumeAlias('pulpo-verde', cfg, { runtimeDir: cfg })
     expect(r.kind === 'ok' && r.sessionId).toBe(B)
+    expect(r.kind === 'ok' && r.cwd).toBe('/p2')
   })
 
   test('live session joins registry and sessions/<pid>.json', () => {

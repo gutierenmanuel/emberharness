@@ -1,5 +1,5 @@
 /**
- * `--resume <alias>`: resolve a spoken session alias ("pulpo verde", "🐙 pulpo-verde") to the
+ * `--resume <alias>` and `/resume <alias>`: resolve a spoken session alias ("pulpo verde", "🐙 pulpo-verde") to the
  * session id of the MOST RECENT session that carried it.
  *
  * Where aliases live:
@@ -24,10 +24,12 @@ export type AliasRecord = {
   adjective: string
   emoji: string
   alias: string
+  /** Directory the session ran in, when known: a session can only be resumed from there. */
+  cwd?: string
 }
 
 export type AliasResolution =
-  | { kind: 'ok'; sessionId: string; alias: string; candidates: number }
+  | { kind: 'ok'; sessionId: string; alias: string; candidates: number; cwd?: string }
   | { kind: 'none'; available: string[] }
 
 export const DURABLE_ALIAS_FILE = 'session-aliases.json'
@@ -48,6 +50,7 @@ export function parseDurableAliases(data: unknown): AliasRecord[] {
       adjective: typeof e.adjective === 'string' ? e.adjective : '',
       emoji: typeof e.emoji === 'string' ? e.emoji : '',
       alias: e.alias,
+      cwd: typeof e.cwd === 'string' ? e.cwd : undefined,
     })
   }
   return out
@@ -82,7 +85,7 @@ export function resolveAliasToSession(
   const matches = matchAliasRef(ref, records).slice().sort(byRecency)
   if (matches.length > 0) {
     const best = matches[0]!
-    return { kind: 'ok', sessionId: best.sessionId, alias: best.alias, candidates: matches.length }
+    return { kind: 'ok', sessionId: best.sessionId, alias: best.alias, candidates: matches.length, cwd: best.cwd }
   }
   const seen = new Set<string>()
   const available: string[] = []
@@ -97,11 +100,11 @@ export function resolveAliasToSession(
 }
 
 /** Human message for an alias that resolves to nothing. */
-export function formatUnknownAlias(ref: string, available: string[]): string {
+export function formatUnknownAlias(ref: string, available: string[], command = '--resume'): string {
   const list = available.length > 0 ? available.join(', ') : '(ninguno registrado todavía)'
   return (
     `No hay ninguna sesión con el alias «${ref.trim()}». Alias recientes: ${list}.\n` +
-    `Usa --resume sin valor para el selector, o --resume <session id>.`
+    `Usa ${command} sin valor para el selector, o ${command} <session id>.`
   )
 }
 
@@ -121,10 +124,13 @@ export function loadAliasRecords(
   const byId = new Map<string, AliasRecord>()
   for (const r of parseDurableAliases(readJson(join(configDir, DURABLE_ALIAS_FILE)))) byId.set(r.sessionId, r)
   for (const [pid, a] of readSessionAliases(opts)) {
-    const info = readJson(join(configDir, 'sessions', `${pid}.json`)) as { sessionId?: unknown } | undefined
+    const info = readJson(join(configDir, 'sessions', `${pid}.json`)) as
+      | { sessionId?: unknown; cwd?: unknown }
+      | undefined
     const sid = typeof info?.sessionId === 'string' ? info.sessionId : ''
     if (!UUID_RE.test(sid)) continue
-    byId.set(sid, { sessionId: sid, animal: a.animal, adjective: a.adjective, emoji: a.emoji, alias: a.alias })
+    const cwd = typeof info?.cwd === 'string' ? info.cwd : byId.get(sid)?.cwd
+    byId.set(sid, { sessionId: sid, animal: a.animal, adjective: a.adjective, emoji: a.emoji, alias: a.alias, cwd })
   }
   return [...byId.values()]
 }
