@@ -4,6 +4,7 @@ import { getInitialSettings } from './settings/settings.js'
 import { isProSubscriber, isMaxSubscriber, isTeamSubscriber } from './auth.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from 'src/services/analytics/growthbook.js'
 import { getAPIProvider } from './model/providers.js'
+import { getAllPublishedEffortLevels, getPublishedEffortLevels } from './model/modelCapabilities.js'
 import { get3PModelCapabilityOverride } from './model/modelSupportOverrides.js'
 import { isEnvTruthy } from './envUtils.js'
 import { isModernOpusOrSonnet } from '../services/config/claudeModels.js'
@@ -16,6 +17,7 @@ export const EFFORT_LEVELS = [
   'low',
   'medium',
   'high',
+  'xhigh',
   'max',
 ] as const satisfies readonly EffortLevel[]
 
@@ -35,6 +37,10 @@ export function modelSupportsEffort(model: string): boolean {
   const supported3P = get3PModelCapabilityOverride(model, 'effort')
   if (supported3P !== undefined) {
     return supported3P
+  }
+  const published = getPublishedEffortLevels(model)
+  if (published !== undefined) {
+    return published.length > 0
   }
   // Supported by a subset of Claude 4 models
   if (
@@ -59,24 +65,48 @@ export function modelSupportsEffort(model: string): boolean {
   return getAPIProvider() === 'firstParty'
 }
 
-// @[MODEL LAUNCH]: Add the new model to the allowlist if it supports 'max' effort.
-// Per API docs, 'max' is Opus 4.6 only for public models — other models return an error.
-export function modelSupportsMaxEffort(model: string): boolean {
-  const supported3P = get3PModelCapabilityOverride(model, 'max_effort')
-  if (supported3P !== undefined) {
-    return supported3P
+/**
+ * Levels this model accepts, lowest first; [] when it takes no effort at all.
+ * They come from the API's model list (refreshed at startup, see
+ * modelCapabilities.ts); the rules below only cover the first start.
+ */
+export function effortLevelsForModel(model: string): EffortLevel[] {
+  if (!modelSupportsEffort(model)) return []
+  const published = getPublishedEffortLevels(model)
+  if (published?.length) return published as EffortLevel[]
+  const supportsMax3P = get3PModelCapabilityOverride(model, 'max_effort')
+  if (supportsMax3P !== undefined) {
+    return supportsMax3P ? ['low', 'medium', 'high', 'max'] : ['low', 'medium', 'high']
   }
-  if (model.toLowerCase().includes('opus-4-6')) {
-    return true
+  const m = model.toLowerCase()
+  if (isModernOpusOrSonnet(m)) return [...EFFORT_LEVELS]
+  if (m.includes('opus-4-6') || m.includes('sonnet-4-6')) {
+    return ['low', 'medium', 'high', 'max']
   }
   if (process.env.USER_TYPE === 'ant' && resolveAntModel(model)) {
-    return true
+    return [...EFFORT_LEVELS]
   }
-  return false
+  return ['low', 'medium', 'high']
+}
+
+/**
+ * The level itself when the model accepts it, else the closest lower one
+ * (`max` on a model without it goes to `xhigh` or `high`).
+ */
+export function clampEffortLevel(level: EffortLevel, levels: readonly EffortLevel[]): EffortLevel {
+  if (levels.length === 0 || levels.includes(level)) return level
+  const rank = EFFORT_LEVELS.indexOf(level)
+  const lower = EFFORT_LEVELS.slice(0, Math.max(rank, 0)).filter(l => levels.includes(l))
+  return lower.at(-1) ?? (levels.includes('high') ? 'high' : levels[0]!)
+}
+
+/** Levels valid in settings, flags and /effort: the built-in ones plus any new one the API publishes. */
+export function knownEffortLevels(): EffortLevel[] {
+  return [...new Set([...EFFORT_LEVELS, ...(getAllPublishedEffortLevels() as EffortLevel[])])]
 }
 
 export function isEffortLevel(value: string): value is EffortLevel {
-  return (EFFORT_LEVELS as readonly string[]).includes(value)
+  return (knownEffortLevels() as string[]).includes(value)
 }
 
 export function parseEffortValue(value: unknown): EffortValue | undefined {
@@ -98,27 +128,17 @@ export function parseEffortValue(value: unknown): EffortValue | undefined {
 }
 
 /**
- * Numeric values are model-default only and not persisted.
- * 'max' is session-scoped for external users (ants can persist it).
- * Write sites call this before saving to settings so the Zod schema
- * (which only accepts string levels) never rejects a write.
+ * Numeric values are model-default only and not persisted. Every named level
+ * is, so the last one picked keeps applying in later sessions.
  */
 export function toPersistableEffort(
   value: EffortValue | undefined,
 ): EffortLevel | undefined {
-  if (value === 'low' || value === 'medium' || value === 'high') {
-    return value
-  }
-  if (value === 'max' && process.env.USER_TYPE === 'ant') {
-    return value
-  }
-  return undefined
+  return typeof value === 'string' && isEffortLevel(value) ? value : undefined
 }
 
 export function getInitialEffortSetting(): EffortLevel | undefined {
-  // toPersistableEffort filters 'max' for non-ants on read, so a manually
-  // edited settings.json doesn't leak session-scoped max into a fresh session.
-  return toPersistableEffort(getInitialSettings().effortLevel)
+  return toPersistableEffort(parseEffortValue(getInitialSettings().effortLevel))
 }
 
 /**
@@ -170,11 +190,10 @@ export function resolveAppliedEffort(
   }
   const resolved =
     envOverride ?? appStateEffortValue ?? getDefaultEffortForModel(model)
-  // API rejects 'max' on non-Opus-4.6 models — downgrade to 'high'.
-  if (resolved === 'max' && !modelSupportsMaxEffort(model)) {
-    return 'high'
-  }
-  return resolved
+  // The API rejects a level the model does not have.
+  return typeof resolved === 'string'
+    ? clampEffortLevel(resolved, effortLevelsForModel(model))
+    : resolved
 }
 
 /**
@@ -194,7 +213,7 @@ export function getDisplayedEffortLevel(
  * Build the ` with {level} effort` suffix shown in Logo/Spinner.
  * Returns empty string if the user hasn't explicitly set an effort value.
  * Delegates to resolveAppliedEffort() so the displayed level matches what
- * the API actually receives (including max→high clamp for non-Opus models).
+ * the API actually receives (including the clamp to what the model accepts).
  */
 export function getEffortSuffix(
   model: string,
@@ -240,8 +259,12 @@ export function getEffortLevelDescription(level: EffortLevel): string {
       return 'Balanced approach with standard implementation and testing'
     case 'high':
       return 'Comprehensive implementation with extensive testing and documentation'
+    case 'xhigh':
+      return 'Deeper reasoning than high, for long or difficult work'
     case 'max':
-      return 'Maximum capability with deepest reasoning (Opus 4.6 only)'
+      return 'Maximum capability with deepest reasoning'
+    default:
+      return 'Level published by the API for this model'
   }
 }
 

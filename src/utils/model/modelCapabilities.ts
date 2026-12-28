@@ -22,6 +22,8 @@ const ModelCapabilitySchema = lazySchema(() =>
       id: z.string(),
       max_input_tokens: z.number().optional(),
       max_tokens: z.number().optional(),
+      /** Effort levels the model accepts, lowest first; [] = no effort parameter. */
+      effort_levels: z.array(z.string()).optional(),
     })
     .strip(),
 )
@@ -43,8 +45,21 @@ function getCachePath(): string {
   return join(getCacheDir(), 'model-capabilities.json')
 }
 
-function isModelCapabilitiesEligible(): boolean {
-  if (process.env.USER_TYPE !== 'ant') return false
+/**
+ * Pure: `capabilities.effort` of a /v1/models entry (`{supported, low: {supported}, ...}`)
+ * to the list of accepted levels, in the order the API gives them.
+ */
+export function parseEffortCapability(entry: unknown): string[] | undefined {
+  const effort = (entry as { capabilities?: { effort?: unknown } } | null)?.capabilities?.effort
+  if (!effort || typeof effort !== 'object') return undefined
+  const { supported, ...levels } = effort as Record<string, unknown>
+  if (supported !== true) return []
+  return Object.keys(levels).filter(
+    k => (levels[k] as { supported?: unknown } | null)?.supported === true,
+  )
+}
+
+function canFetchModelCapabilities(): boolean {
   if (getAPIProvider() !== 'firstParty') return false
   if (!isFirstPartyAnthropicBaseUrl()) return false
   return true
@@ -72,8 +87,24 @@ const loadCache = memoize(
   path => path,
 )
 
+/** Context limits: ant-only, the rest get them from claude-models.json. */
 export function getModelCapability(model: string): ModelCapability | undefined {
-  if (!isModelCapabilitiesEligible()) return undefined
+  if (process.env.USER_TYPE !== 'ant' || !canFetchModelCapabilities()) return undefined
+  return findCapability(model)
+}
+
+/** Effort levels the API published for this model, or undefined when unknown. */
+export function getPublishedEffortLevels(model: string): string[] | undefined {
+  if (getAPIProvider() !== 'firstParty') return undefined
+  return findCapability(model)?.effort_levels
+}
+
+/** Every effort level the API published for any model. */
+export function getAllPublishedEffortLevels(): string[] {
+  return [...new Set((loadCache(getCachePath()) ?? []).flatMap(m => m.effort_levels ?? []))]
+}
+
+function findCapability(model: string): ModelCapability | undefined {
   const cached = loadCache(getCachePath())
   if (!cached || cached.length === 0) return undefined
   const m = model.toLowerCase()
@@ -83,7 +114,7 @@ export function getModelCapability(model: string): ModelCapability | undefined {
 }
 
 export async function refreshModelCapabilities(): Promise<void> {
-  if (!isModelCapabilitiesEligible()) return
+  if (!canFetchModelCapabilities()) return
   if (isEssentialTrafficOnly()) return
 
   try {
@@ -92,7 +123,7 @@ export async function refreshModelCapabilities(): Promise<void> {
     const parsed: ModelCapability[] = []
     for await (const entry of anthropic.models.list({ betas })) {
       const result = ModelCapabilitySchema().safeParse(entry)
-      if (result.success) parsed.push(result.data)
+      if (result.success) parsed.push({ ...result.data, effort_levels: parseEffortCapability(entry) })
     }
     if (parsed.length === 0) return
 

@@ -727,11 +727,9 @@ export const SettingsSchema = lazySchema(() =>
             'enabled automatically for supported models.',
         ),
       effortLevel: z
-        .enum(
-          process.env.USER_TYPE === 'ant'
-            ? ['low', 'medium', 'high', 'max']
-            : ['low', 'medium', 'high'],
-        )
+        // Any string: the levels come from the API (see modelCapabilities.ts).
+        // Readers drop unknown ones with toPersistableEffort.
+        .string()
         .optional()
         .catch(undefined)
         .describe('Persisted effort level for supported models.'),
