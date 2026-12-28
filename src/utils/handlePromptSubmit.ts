@@ -517,6 +517,12 @@ async function executeUserInput(params: ExecuteUserInputParams): Promise<void> {
             if (m.type === 'user') m.origin = origin
           }
         }
+        // Cuándo se envió de verdad: `timestamp` es cuando sale de la cola.
+        if (cmd.queuedAt) {
+          for (const m of result.messages) {
+            if (m.type === 'user') m.queuedAt = cmd.queuedAt
+          }
+        }
         newMessages.push(...result.messages)
         if (isFirst) {
           shouldQuery = result.shouldQuery

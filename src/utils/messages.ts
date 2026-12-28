@@ -816,6 +816,8 @@ export function normalizeMessages(messages: Message[]): NormalizedMessage[] {
               imagePasteIds: imageId !== undefined ? [imageId] : undefined,
               origin: message.origin,
             }),
+            ...(message.queuedAt && { queuedAt: message.queuedAt }),
+            ...(message.isCompactSummary && { isCompactSummary: true }),
             uuid: isNewChain ? deriveUUID(message.uuid, index) : message.uuid,
           } as NormalizedMessage
         })

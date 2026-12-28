@@ -43,7 +43,8 @@ import { OffscreenFreeze } from './OffscreenFreeze.js';
 import type { ToolUseConfirm } from './permissions/PermissionRequest.js';
 import { StatusNotices } from './StatusNotices.js';
 import { deltaFromPrevious, messageTime, TIME_GUTTER_MIN_COLUMNS, TIME_GUTTER_WIDTH } from './messageTime.js';
-import { TimeGutter } from './TimeGutter.js';
+import { TimeGutter, TurnTotal } from './TimeGutter.js';
+import { lastAssistantUuid, turnTotals } from './turnTotal.js';
 import { TerminalSizeContext } from '../ink/components/TerminalSizeContext.js';
 import type { JumpHandle } from './VirtualMessageList.js';
 
@@ -623,7 +624,14 @@ const MessagesImpl = ({
     return () => progress(null);
   }, [progress]);
   const messageKey = useCallback((msg_7: RenderableMessage) => `${msg_7.uuid}-${conversationId}`, [conversationId]);
+  // Un turno acabado sigue acabado aunque empiece el siguiente: así su total no desaparece un instante.
+  const lastAnswer = useMemo(() => lastAssistantUuid(normalizedMessages), [normalizedMessages]);
+  const finishedAnswerRef = useRef<string | null>(null);
+  if (!isLoading) finishedAnswerRef.current = lastAnswer;
+  const isTurnFinished = finishedAnswerRef.current === lastAnswer;
+  const totals = useMemo(() => turnTotals(normalizedMessages, isTurnFinished), [normalizedMessages, isTurnFinished]);
   const renderMessageRow = (msg_8: RenderableMessage, index: number) => {
+    const total = gutterWidth > 0 ? totals.get(msg_8.uuid) : undefined;
     const prevType = index > 0 ? renderableMessages[index - 1]?.type : undefined;
     const isUserContinuation = msg_8.type === 'user' && prevType === 'user';
     // hasContentAfter is only consumed for collapsed_read_search groups;
@@ -641,6 +649,7 @@ const MessagesImpl = ({
     // Wrapped BEFORE divider branch so both return paths get it.
     const wrapped = <MessageActionsSelectedContext.Provider key={k_0} value={index === selectedIdx}>
         {gutterWidth > 0 ? <TimeGutter time={messageTime(msg_8, isUserContinuation)} delta={deltaFromPrevious(renderableMessages, index, m => verbose || isTranscriptMode || isItemExpanded(m))} contentWidth={contentColumns} top={hasModelLine ? 2 : 1}>{row}</TimeGutter> : row}
+        {total && <TurnTotal total={total} />}
       </MessageActionsSelectedContext.Provider>;
     if (unseenDivider && index === dividerBeforeIndex) {
       return [<Box key="unseen-divider" marginTop={1}>
