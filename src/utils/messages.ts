@@ -817,6 +817,7 @@ export function normalizeMessages(messages: Message[]): NormalizedMessage[] {
               origin: message.origin,
             }),
             ...(message.queuedAt && { queuedAt: message.queuedAt }),
+            ...(message.commandMetrics && _.type === 'tool_result' && { commandMetrics: message.commandMetrics }),
             ...(message.isCompactSummary && { isCompactSummary: true }),
             uuid: isNewChain ? deriveUUID(message.uuid, index) : message.uuid,
           } as NormalizedMessage
