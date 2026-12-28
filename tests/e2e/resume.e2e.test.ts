@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { basename, dirname, join } from 'path'
-import { CLI, fakeEnv, findTranscript, hasCli, makeSandbox, startFakeOpenAI } from './harness.js'
+import { CLI, FAKE_MODEL, fakeEnv, findTranscript, hasCli, makeSandbox, startFakeOpenAI } from './harness.js'
 import { startTui } from './tui.js'
 
 const SESSION_ID = '99999999-aaaa-4bbb-8ccc-dddddddddddd'
@@ -90,6 +90,52 @@ describe.skipIf(!hasCli)('resume e2e', () => {
       await tui.waitFor('es de otro directorio')
     } finally {
       await tui.stop()
+    }
+  }, 150_000)
+
+  test('el modelo cambia de conversación con SessionConfig resume cuando se lo piden', async () => {
+    const { configDir, cwd } = makeSandbox()
+    await run(['PRIMERA_PREGUNTA_ABC', '--session-id', SESSION_ID], configDir, cwd)
+    const alias = { animal: 'elefante', adjective: 'verde', emoji: '🐘', alias: 'elefante verde', cwd }
+    writeFileSync(join(configDir, 'session-aliases.json'), JSON.stringify({ [SESSION_ID]: alias }))
+
+    // Modelo falso: ante VUELVE llama a la tool; con el resultado delante, contesta.
+    const bodies: string[] = []
+    const chunk = (delta: object, finish: string | null = null) =>
+      `data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 0, model: FAKE_MODEL, choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
+    const server = Bun.serve({
+      port: 0,
+      hostname: '127.0.0.1',
+      async fetch(req) {
+        if (!new URL(req.url).pathname.endsWith('/chat/completions')) return Response.json({ object: 'list', data: [{ id: FAKE_MODEL, object: 'model' }] })
+        const body = (await req.json()) as { messages: { role: string }[] }
+        const text = JSON.stringify(body.messages)
+        bodies.push(text)
+        const call = text.includes('VUELVE') && !body.messages.some(m => m.role === 'tool')
+        const args = JSON.stringify({ op: 'resume', value: 'elefante verde' })
+        const out = call
+          ? chunk({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_0', type: 'function', function: { name: 'SessionConfig', arguments: args } }] }) + chunk({}, 'tool_calls')
+          : chunk({ role: 'assistant', content: 'RESPUESTA_FINAL' }) + chunk({}, 'stop')
+        return new Response(out + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } })
+      },
+    })
+    const env = fakeEnv(`http://127.0.0.1:${server.port}/v1`, configDir, { XDG_RUNTIME_DIR: configDir, FNHARNESS_SESSION_CONFIG: '1', FNHARNESS_LOCAL_LEAN: '0', FNHARNESS_CONTEXT_PROFILE: 'full' })
+    const tui = startTui(env, cwd)
+    try {
+      await tui.waitFor('❯')
+      tui.line('VUELVE a elefante verde')
+      await tui.waitFor('PRIMERA_PREGUNTA_ABC')
+      expect(bodies.some(b => b.includes('al terminar este turno'))).toBe(true)
+      // Lo siguiente que se escribe va a la conversación reanudada, con su historial y sin el de la anterior.
+      tui.line('TERCERA_PREGUNTA')
+      const end = Date.now() + 20_000
+      while (!bodies.some(b => b.includes('TERCERA_PREGUNTA')) && Date.now() < end) await Bun.sleep(100)
+      const last = bodies.find(b => b.includes('TERCERA_PREGUNTA')) ?? ''
+      expect(last).toContain('PRIMERA_PREGUNTA_ABC')
+      expect(last).not.toContain('VUELVE')
+    } finally {
+      await tui.stop()
+      server.stop(true)
     }
   }, 150_000)
 })
