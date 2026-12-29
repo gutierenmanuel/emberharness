@@ -2,7 +2,9 @@ import { c as _c } from "react/compiler-runtime";
 import React from 'react';
 import stripAnsi from 'strip-ansi';
 import { Box, Text } from '../../ink.js';
+import type { CommandLive } from '../../utils/commandMetrics.js';
 import { formatFileSize } from '../../utils/format.js';
+import { LivePrograms } from '../LivePrograms.js';
 import { MessageResponse } from '../MessageResponse.js';
 import { OffscreenFreeze } from '../OffscreenFreeze.js';
 import { ShellTimeDisplay } from './ShellTimeDisplay.js';
@@ -15,9 +17,11 @@ type Props = {
   timeoutMs?: number;
   taskId?: string;
   verbose: boolean;
+  /** Sus procesos ahora mismo: qué hacen y qué gastan. */
+  live?: CommandLive;
 };
 export function ShellProgressMessage(t0) {
-  const $ = _c(30);
+  const $ = _c(32);
   const {
     output,
     fullOutput,
@@ -25,8 +29,10 @@ export function ShellProgressMessage(t0) {
     totalLines,
     totalBytes,
     timeoutMs,
-    verbose
+    verbose,
+    live
   } = t0;
+  const programs = live ? <LivePrograms live={live} elapsedMs={(elapsedTimeSeconds ?? 0) * 1000} /> : null;
   let t1;
   if ($[0] !== fullOutput) {
     t1 = stripAnsi(fullOutput.trim());
@@ -61,10 +67,11 @@ export function ShellProgressMessage(t0) {
       t3 = $[7];
     }
     let t4;
-    if ($[8] !== elapsedTimeSeconds || $[9] !== timeoutMs) {
-      t4 = <MessageResponse><OffscreenFreeze>{t3}<ShellTimeDisplay elapsedTimeSeconds={elapsedTimeSeconds} timeoutMs={timeoutMs} /></OffscreenFreeze></MessageResponse>;
+    if ($[8] !== elapsedTimeSeconds || $[9] !== timeoutMs || $[30] !== live) {
+      t4 = <MessageResponse><OffscreenFreeze><Box flexDirection="column"><Box>{t3}<ShellTimeDisplay elapsedTimeSeconds={elapsedTimeSeconds} timeoutMs={timeoutMs} /></Box>{programs}</Box></OffscreenFreeze></MessageResponse>;
       $[8] = elapsedTimeSeconds;
       $[9] = timeoutMs;
+      $[30] = live;
       $[10] = t4;
     } else {
       t4 = $[10];
@@ -134,10 +141,11 @@ export function ShellProgressMessage(t0) {
     t9 = $[26];
   }
   let t10;
-  if ($[27] !== t5 || $[28] !== t9) {
-    t10 = <MessageResponse><OffscreenFreeze><Box flexDirection="column">{t5}{t9}</Box></OffscreenFreeze></MessageResponse>;
+  if ($[27] !== t5 || $[28] !== t9 || $[31] !== live) {
+    t10 = <MessageResponse><OffscreenFreeze><Box flexDirection="column">{t5}{t9}{programs}</Box></OffscreenFreeze></MessageResponse>;
     $[27] = t5;
     $[28] = t9;
+    $[31] = live;
     $[29] = t10;
   } else {
     t10 = $[29];

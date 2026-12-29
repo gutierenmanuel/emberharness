@@ -175,6 +175,8 @@ export type ExecOptions = {
   onStdout?: (data: string) => void
   /** Id de la llamada: con él se mide lo que gasta el comando (commandMetrics.ts). */
   metricsId?: string
+  /** Qué hace el comando, según el agente. Lo enseña /procesos (liveCommands.ts). */
+  label?: string
 }
 
 /**
@@ -195,6 +197,7 @@ export async function exec(
     shouldAutoBackground,
     onStdout,
     metricsId,
+    label,
   } = options ?? {}
   const commandTimeout = timeout || DEFAULT_TIMEOUT
 
@@ -336,6 +339,7 @@ export async function exec(
           cwd,
           outputFd: outputHandle!.fd,
           detached: provider.detached,
+          label,
         })
       : spawn(spawnBinary, shellArgs, {
           env,

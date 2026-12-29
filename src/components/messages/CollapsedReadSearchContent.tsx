@@ -19,7 +19,9 @@ import { useSelectedMessageBg } from '../messageActions.js';
 import { PrBadge } from '../PrBadge.js';
 import { deltaInGroup, groupToolUses, messageTime } from '../messageTime.js';
 import { NestedTimeGutter } from '../TimeGutter.js';
+import type { CommandLive } from '../../utils/commandMetrics.js';
 import { CommandCost, commandMetricsOf } from '../CommandCost.js';
+import { LivePrograms } from '../LivePrograms.js';
 import { ToolUseLoader } from '../ToolUseLoader.js';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -271,8 +273,9 @@ export function CollapsedReadSearchContent({
   // commands (npm install, tests) looked frozen. Shown after 2s so fast
   // commands stay clean; the ticking counter reassures that slow ones aren't stuck.
   let shellProgressSuffix = '';
+  let elapsed: number | undefined;
+  let live: CommandLive | undefined;
   if (isFullscreenEnvEnabled() && isActiveGroup) {
-    let elapsed: number | undefined;
     let lines = 0;
     for (const id_1 of toolUseIds) {
       if (!inProgressToolUseIDs.has(id_1)) continue;
@@ -283,6 +286,7 @@ export function CollapsedReadSearchContent({
       if (elapsed === undefined || data.elapsedTimeSeconds > elapsed) {
         elapsed = data.elapsedTimeSeconds;
         lines = data.totalLines;
+        live = data.live;
       }
     }
     if (elapsed !== undefined && elapsed >= 2) {
@@ -472,6 +476,7 @@ export function CollapsedReadSearchContent({
                 {line}
                 {i === arr.length - 1 && shellProgressSuffix}
               </Text>)}
+            {live && <LivePrograms live={live} elapsedMs={(elapsed ?? 0) * 1000} />}
           </Box>
         </Box>}
       {message.hookTotalMs !== undefined && message.hookTotalMs > 0 && <Text dimColor>
