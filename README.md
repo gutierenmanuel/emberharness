@@ -116,7 +116,7 @@ cuenta, `apiKeyRef` de la cuenta, `keyRef` del proveedor y la plantilla `keyRefT
 ![Barra de estado con una cuenta local de Ollama](assets/03-statusline.png)
 
 `statusline.sh` se registra sola en la primera ejecución y se refresca cada 2 segundos. Muestra el
-modelo y la cuenta, el uso de la ventana real con el umbral de autocompactado, los tokens y el coste
+modelo y la cuenta, el nivel de effort en uso si el modelo lo admite, el uso de la ventana real con el umbral de autocompactado, los tokens y el coste
 de la sesión, y una línea con el estado de la cuenta: con un servidor local, si responde, su ventana
 y la velocidad del último turno; con Claude, la ventana y los límites de 5 h y 7 días.
 

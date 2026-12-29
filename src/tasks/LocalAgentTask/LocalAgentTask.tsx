@@ -14,6 +14,7 @@ import type { Message } from '../../types/message.js';
 import { createAbortController, createChildAbortController } from '../../utils/abortController.js';
 import { registerCleanup } from '../../utils/cleanupRegistry.js';
 import { getToolSearchOrReadInfo } from '../../utils/collapseReadSearch.js';
+import type { EffortValue } from '../../utils/effort.js';
 import { enqueuePendingNotification } from '../../utils/messageQueueManager.js';
 import { getAgentTranscriptPath } from '../../utils/sessionStorage.js';
 import { evictTaskOutput, getTaskOutputPath, initTaskOutputAsSymlink } from '../../utils/task/diskOutput.js';
@@ -120,6 +121,8 @@ export type LocalAgentTaskState = TaskStateBase & {
   selectedAgent?: AgentDefinition;
   agentType: string;
   model?: string;
+  /** Effort of its definition, kept apart because selectedAgent is cleared when the agent ends. Undefined = inherits the session's. */
+  effort?: EffortValue;
   abortController?: AbortController;
   unregisterCleanup?: () => void;
   error?: string;
@@ -501,6 +504,7 @@ export function registerAsyncAgent({
     selectedAgent,
     agentType: selectedAgent.agentType ?? 'general-purpose',
     model,
+    effort: selectedAgent.effort,
     abortController,
     retrieved: false,
     lastReportedToolCount: 0,
@@ -570,6 +574,7 @@ export function registerAgentForeground({
     selectedAgent,
     agentType: selectedAgent.agentType ?? 'general-purpose',
     model,
+    effort: selectedAgent.effort,
     abortController,
     unregisterCleanup,
     retrieved: false,

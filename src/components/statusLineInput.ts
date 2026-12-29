@@ -33,6 +33,7 @@ import type { VimMode } from '../types/textInputTypes.js'
 import { getOauthAccountInfo } from '../utils/auth.js'
 import { calculateContextPercentages, getContextWindowForModel, getModelMaxOutputTokens } from '../utils/context.js'
 import { getCwd } from '../utils/cwd.js'
+import { type EffortValue, getDisplayedEffortLevel, modelSupportsEffort } from '../utils/effort.js'
 import { createBaseHookInput } from '../utils/hooks.js'
 import { calculateUSDCost } from '../utils/modelCost.js'
 import { getRuntimeMainLoopModel, renderModelName } from '../utils/model/model.js'
@@ -51,6 +52,8 @@ export type ViewedAgent = {
   description?: string
   /** Resolved model; `cuenta:modelo` when the agent runs on another account. Undefined = inherits the session's. */
   model?: string
+  /** Effort of its definition. Undefined = inherits the session's. */
+  effort?: EffortValue
   messages: Message[]
   startTime: number
   endTime?: number
@@ -99,6 +102,7 @@ export function viewedAgentFromTask(task: unknown): ViewedAgent | undefined {
       name: String(t.agentType ?? 'agent'),
       description: t.description,
       model: t.model,
+      effort: t.effort,
       messages: t.messages ?? [],
       startTime: t.startTime,
       endTime: t.endTime,
@@ -242,6 +246,8 @@ export type StatusLineInputArgs = {
   settings: ReadonlySettings
   addedDirs: string[]
   vimMode?: VimMode
+  /** AppState.effortValue: the session's, and the one a viewed agent without its own runs on. */
+  effort?: EffortValue
   perfil?: { name: string; modified: boolean }
   session?: SessionSources
   now?: number
@@ -302,6 +308,9 @@ function buildFor(args: StatusLineInputArgs, mainLoopModel: string, routedAccoun
       remaining_percentage: mockPct != null ? 100 - mockPct : contextPercentages.remaining,
     },
     exceeds_200k_tokens: exceeds200kTokens,
+    // The level the API gets right now (env > /effort > model default, clamped to
+    // what the model has); absent when the model or its account takes no effort.
+    ...(modelSupportsEffort(runtimeModel) && { effort: { level: getDisplayedEffortLevel(runtimeModel, agent?.effort ?? args.effort) } }),
     // Modo de permisos y ancho de la terminal: statusline.sh pinta el aviso de bypass y
     // reparte los datos por prioridad para que nada quede cortado.
     permission_mode: permissionMode,

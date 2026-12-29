@@ -9,7 +9,11 @@ import { mkdtempSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { resetAccountRoutingForTesting } from '../services/api/accountRouting.js'
+import type { AppState } from '../state/AppState.js'
+import { killAsyncAgent, registerAsyncAgent } from '../tasks/LocalAgentTask/LocalAgentTask.js'
+import type { AgentDefinition } from '../tools/AgentTool/loadAgentsDir.js'
 import type { Message } from '../types/message.js'
+import type { EffortValue } from '../utils/effort.js'
 import {
   agentTotalsFromMessages,
   buildStatusLineCommandInput,
@@ -49,7 +53,7 @@ const saved: Record<string, string | undefined> = {}
 
 beforeAll(() => {
   ;(globalThis as any).MACRO ??= { VERSION: '0.0.0-test' }
-  for (const k of ['CLAUDE_CONFIG_DIR', 'FNHARNESS_ACCOUNT', 'ANTHROPIC_API_KEY', 'FNHARNESS_DISABLE_MODELS_FETCH']) saved[k] = process.env[k]
+  for (const k of ['CLAUDE_CONFIG_DIR', 'FNHARNESS_ACCOUNT', 'ANTHROPIC_API_KEY', 'FNHARNESS_DISABLE_MODELS_FETCH', 'CLAUDE_CODE_EFFORT_LEVEL']) saved[k] = process.env[k]
   const dir = mkdtempSync(join(tmpdir(), 'fnh-sl-'))
   writeFileSync(
     join(dir, 'accounts.json'),
@@ -63,6 +67,7 @@ beforeAll(() => {
   process.env.ANTHROPIC_API_KEY = 'test-key'
   process.env.FNHARNESS_DISABLE_MODELS_FETCH = '1'
   delete process.env.FNHARNESS_ACCOUNT
+  delete process.env.CLAUDE_CODE_EFFORT_LEVEL
   resetAccountRoutingForTesting()
 })
 
@@ -74,8 +79,9 @@ afterAll(() => {
   resetAccountRoutingForTesting()
 })
 
-const build = (viewed: ViewedAgent | undefined) =>
+const build = (viewed: ViewedAgent | undefined, effort?: EffortValue) =>
   buildStatusLineCommandInput({
+    effort,
     view: selectStatusLineView({ mainLoopModel: SESSION_MODEL, messages: sessionMessages }, viewed),
     permissionMode: 'default',
     exceeds200kTokens: false,
@@ -170,5 +176,42 @@ describe('buildStatusLineCommandInput: viewed zcode-like agent vs session', () =
     const s = build(undefined)
     expect(s.fnharness.account.id).toBe('claude')
     expect(s.model.id).toBe(SESSION_MODEL)
+  })
+})
+
+describe('effort: the level the API gets for this view', () => {
+  const claudeAgent: ViewedAgent = { ...zAgent, model: SESSION_MODEL }
+
+  test('session: the chosen level, the closest lower one the model has, or its default', () => {
+    expect(build(undefined, 'max').effort).toEqual({ level: 'max' })
+    // Sonnet 4.6 has no xhigh: the request goes out with high.
+    expect(build(undefined, 'xhigh').effort).toEqual({ level: 'high' })
+    expect(build(undefined).effort).toEqual({ level: 'high' })
+  })
+
+  test('CLAUDE_CODE_EFFORT_LEVEL wins, as it does in the request', () => {
+    process.env.CLAUDE_CODE_EFFORT_LEVEL = 'low'
+    try {
+      expect(build(undefined, 'max').effort).toEqual({ level: 'low' })
+    } finally {
+      delete process.env.CLAUDE_CODE_EFFORT_LEVEL
+    }
+  })
+
+  test('viewed agent: its own, else the session one; nothing on an account that takes no effort', () => {
+    expect(build({ ...claudeAgent, effort: 'low' }, 'max').effort).toEqual({ level: 'low' })
+    expect(build(claudeAgent, 'max').effort).toEqual({ level: 'max' })
+    expect(build(zAgent, 'max').effort).toBeUndefined()
+  })
+
+  test('an agent that already ended keeps its own effort', () => {
+    let state = { tasks: {} } as AppState
+    const setAppState = (f: (prev: AppState) => AppState) => {
+      state = f(state)
+    }
+    const { id } = registerAsyncAgent({ agentId: 'a-effort', description: 'd', prompt: 'p', selectedAgent: { agentType: 'scout', effort: 'low' } as AgentDefinition, model: SESSION_MODEL, setAppState })
+    killAsyncAgent(id, setAppState)
+    expect(state.tasks[id]).toMatchObject({ status: 'killed', selectedAgent: undefined })
+    expect(build(viewedAgentFromTask(state.tasks[id]), 'max').effort).toEqual({ level: 'low' })
   })
 })
