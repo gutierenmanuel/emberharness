@@ -13,6 +13,7 @@ import type { Message } from '../types/message.js';
 import type { VimMode } from '../types/textInputTypes.js';
 import { checkHasTrustDialogAccepted } from '../utils/config.js';
 import { logForDebugging } from '../utils/debug.js';
+import type { EffortValue } from '../utils/effort.js';
 import { isFullscreenEnvEnabled } from '../utils/fullscreen.js';
 import { executeStatusLineCommand } from '../utils/hooks.js';
 import { getLastAssistantMessage } from '../utils/messages.js';
@@ -54,6 +55,8 @@ function StatusLineInner({
   // re-reads settings.json on every call, so another session's /model write
   // would leak into this session's statusline (anthropics/claude-code#37596).
   const mainLoopModel = useMainLoopModel();
+  // Also AppState: it moves with /effort here and when another session saves a new level.
+  const effortValue = useAppState(s => s.effortValue);
   // EmberHarness: perfil activo (/perfil) y si se tocó el scope a mano; viaja en el bloque `fnharness`.
   const perfilName = useAppState(s => s.perfil?.name);
   const perfilModified = useAppState(s => s.perfil?.modified ?? false);
@@ -78,6 +81,8 @@ function StatusLineInner({
   addedDirsRef.current = additionalWorkingDirectories;
   const mainLoopModelRef = useRef(mainLoopModel);
   mainLoopModelRef.current = mainLoopModel;
+  const effortRef = useRef(effortValue);
+  effortRef.current = effortValue;
   // The agent whose transcript is on screen (local agent or teammate), if any.
   const viewingAgentTaskId = useAppState(s => s.viewingAgentTaskId);
   const viewedTask = useAppState(s => s.viewingAgentTaskId ? s.tasks[s.viewingAgentTaskId] : undefined);
@@ -93,6 +98,7 @@ function StatusLineInner({
     permissionMode: PermissionMode;
     vimMode: VimMode | undefined;
     mainLoopModel: ModelName;
+    effortValue: EffortValue | undefined;
     perfilKey: string;
     viewedKey: string;
   }>({
@@ -101,6 +107,7 @@ function StatusLineInner({
     permissionMode,
     vimMode,
     mainLoopModel,
+    effortValue,
     perfilKey,
     viewedKey: ''
   });
@@ -144,6 +151,7 @@ function StatusLineInner({
         settings: settingsRef.current,
         addedDirs: Array.from(addedDirsRef.current.keys()),
         vimMode: vimModeRef.current,
+        effort: effortRef.current,
         perfil: perfilRef.current
       });
       const text = await executeStatusLineCommand(statusInput, controller.signal, undefined, logResult);
@@ -172,19 +180,20 @@ function StatusLineInner({
     }, 300, debounceTimerRef, doUpdate);
   }, [doUpdate]);
 
-  // Only trigger update when assistant message, permission mode, vim mode, or model actually changes
+  // Only trigger update when assistant message, permission mode, vim mode, model, or effort actually changes
   useEffect(() => {
-    if (lastAssistantMessageId !== previousStateRef.current.messageId || permissionMode !== previousStateRef.current.permissionMode || vimMode !== previousStateRef.current.vimMode || mainLoopModel !== previousStateRef.current.mainLoopModel || perfilKey !== previousStateRef.current.perfilKey || viewedKey !== previousStateRef.current.viewedKey) {
+    if (lastAssistantMessageId !== previousStateRef.current.messageId || permissionMode !== previousStateRef.current.permissionMode || vimMode !== previousStateRef.current.vimMode || mainLoopModel !== previousStateRef.current.mainLoopModel || effortValue !== previousStateRef.current.effortValue || perfilKey !== previousStateRef.current.perfilKey || viewedKey !== previousStateRef.current.viewedKey) {
       // Don't update messageId here — let doUpdate handle it so
       // exceeds200kTokens is recalculated with the latest messages
       previousStateRef.current.permissionMode = permissionMode;
       previousStateRef.current.vimMode = vimMode;
       previousStateRef.current.mainLoopModel = mainLoopModel;
+      previousStateRef.current.effortValue = effortValue;
       previousStateRef.current.perfilKey = perfilKey;
       previousStateRef.current.viewedKey = viewedKey;
       scheduleUpdate();
     }
-  }, [lastAssistantMessageId, permissionMode, vimMode, mainLoopModel, perfilKey, viewedKey, scheduleUpdate]);
+  }, [lastAssistantMessageId, permissionMode, vimMode, mainLoopModel, effortValue, perfilKey, viewedKey, scheduleUpdate]);
 
   // When the statusLine command changes (hot reload), log the next result
   const statusLineCommand = settings?.statusLine?.command;

@@ -60,11 +60,46 @@ describe.skipIf(!hasCli)('status bar input e2e', () => {
       expect(j.fnharness.context).toMatchObject({ window: N_CTX, source: 'server' })
       expect(j.fnharness.server).toMatchObject({ online: true, n_ctx: N_CTX })
       expect(j.fnharness.cost.kind).toBe('free')
+      // The OpenAI-compatible adapter sends no effort, so none is announced.
+      expect(j.effort).toBeUndefined()
       expect(j.context_window.context_window_size).toBe(N_CTX)
       expect(j.fnharness.context.autocompact_at).toBeLessThan(N_CTX)
       expect(j.fnharness.context.autocompact_at).toBeGreaterThan(N_CTX / 2)
     } finally {
       await tui.stop()
+    }
+  }, 90_000)
+
+  test('Claude account: the effort in force, repainted without sending a message', async () => {
+    const api = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response(null, { status: 404 }) })
+    const { configDir, cwd } = makeSandbox()
+    const dump = join(configDir, 'statusline.json')
+    const settings = join(configDir, 'settings.json')
+    const initial = { effortLevel: 'medium', statusLine: { type: 'command', command: `cat > ${dump}.tmp && mv ${dump}.tmp ${dump}` } }
+    writeFileSync(settings, JSON.stringify(initial))
+    writeFileSync(
+      join(configDir, '.credentials.json'),
+      JSON.stringify({ claudeAiOauth: { accessToken: 'fake', refreshToken: 'fake', expiresAt: Date.now() + 30 * 24 * 3600 * 1000, scopes: ['user:inference', 'user:profile'], subscriptionType: 'max', rateLimitTier: null } }),
+      { mode: 0o600 },
+    )
+    writeFileSync(
+      join(configDir, 'accounts.json'),
+      JSON.stringify({ active: 'claude', accounts: { claude: { kind: 'anthropic', label: 'Claude (Anthropic)', baseUrl: `http://127.0.0.1:${api.port}` } } }),
+      { mode: 0o600 },
+    )
+    const env: Record<string, string | undefined> = { ...fakeEnv(baseUrl, configDir), CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' }
+    for (const k of Object.keys(env)) if (/^(CLAUDE_MULTIMODEL_|ANTHROPIC_|CLAUDE_CODE_EFFORT_LEVEL$)/.test(k)) delete env[k]
+    const tui = startTui(env, cwd)
+    try {
+      await waitForDump(dump, j => j.fnharness?.account?.id === 'claude' && j.effort?.level === 'medium')
+      // Another session saves its level: the settings watcher brings it here.
+      writeFileSync(settings, JSON.stringify({ ...initial, effortLevel: 'low' }))
+      await waitForDump(dump, j => j.effort?.level === 'low')
+      tui.line('/effort max')
+      await waitForDump(dump, j => j.effort?.level === 'max')
+    } finally {
+      await tui.stop()
+      api.stop(true)
     }
   }, 90_000)
 

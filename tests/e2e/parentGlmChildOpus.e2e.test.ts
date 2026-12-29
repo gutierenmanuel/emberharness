@@ -337,6 +337,7 @@ describe.skipIf(!hasCli)('status line and panel: session zcode, background child
       expect(s1.fnharness.account).toMatchObject({ id: 'zcode', provider: 'custom', model: GLM })
       expect(s1.fnharness.context).toMatchObject({ window: N_CTX, source: 'server' })
       expect(s1.rate_limits).toBeUndefined()
+      expect(s1.effort).toBeUndefined()
 
       // Enter the child's view: down to the panel, down to the agent, Enter.
       tui.type('\u001b[B')
@@ -351,6 +352,8 @@ describe.skipIf(!hasCli)('status line and panel: session zcode, background child
       expect(c.context_window.context_window_size).toBeGreaterThanOrEqual(200_000)
       expect(c.rate_limits?.five_hour?.used_percentage).toBeCloseTo(42, 3)
       expect(c.rate_limits?.seven_day?.used_percentage).toBeCloseTo(17, 3)
+      // The session's account takes no effort; the child's does.
+      expect(c.effort).toEqual({ level: 'high' })
       // 1000 in + 100 out at Opus prices per child turn.
       expect(c.cost.total_cost_usd).toBeGreaterThan(0.0005)
 

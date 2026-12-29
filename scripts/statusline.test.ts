@@ -202,6 +202,14 @@ describe('statusline.sh', () => {
       expect(render({ ...claude, permission_mode: 'default' })[0]).not.toContain('BYPASS')
     })
 
+    test('el effort en uso va junto al modelo y aguanta a 80 columnas; sin el campo no se pinta', () => {
+      const max = { ...claude, effort: { level: 'max' }, permission_mode: 'bypassPermissions' }
+      expect(render(max)[0]).toStartWith('claude › Sonnet 5.5 │ effort max │')
+      expect(render(max, {}, 60)[0]).toContain('effort max')
+      expect(render(claude).join('\n')).not.toContain('effort')
+      expect(render(qwen).join('\n')).not.toContain('effort')
+    })
+
     test('estado de la escucha: off, on, ptt y hablando', () => {
       const v = (voice: object) => render({ ...claude, fnharness: { ...claude.fnharness, voice } })[0]!
       expect(v({ listening: false, speaking: false, mode: null, focus: null })).toContain('○ voz off')
