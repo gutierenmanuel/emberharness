@@ -102,6 +102,15 @@ function readPressure(): Pressure | null {
   }
 }
 
+/** Pico de memoria de emberh: es lo que el kernel apunta a un hijo al arrancar, aunque ahora emberh use menos. */
+function readPeakRss(): number {
+  try {
+    return Number(/^VmHWM:\s+(\d+)/m.exec(readFileSync('/proc/self/status', 'utf8'))![1]) * 1024
+  } catch {
+    return Infinity
+  }
+}
+
 /** Campos de /proc/<pid>/stat; el nombre puede llevar espacios y paréntesis. */
 export function parseStat(text: string): { name: string; state: string; session: number } {
   const close = text.lastIndexOf(')')
@@ -220,7 +229,7 @@ export function spawnMeasured(
   args: string[],
   options: { env: Record<string, string | undefined>; cwd: string; outputFd: number; detached: boolean },
 ): ChildProcess {
-  const parentRss = process.memoryUsage.rss()
+  const parentPeak = readPeakRss()
   const pressureStart = readPressure()
   let markExited!: () => void
   const exited = new Promise<void>(resolve => {
@@ -248,8 +257,8 @@ export function spawnMeasured(
           diskReadBytes: Number(usage.ops.in) * 512,
           diskWriteBytes: Number(usage.ops.out) * 512,
         }
-        // Al arrancar, el kernel apunta al hijo la memoria de emberh: el dato solo vale si la supera de sobra.
-        if (usage.maxRSS > parentRss * 1.1) run.memBytes = Math.max(run.memBytes, usage.maxRSS)
+        // Al arrancar, el kernel apunta al hijo el pico de memoria de emberh: el dato solo vale si lo supera de sobra.
+        if (usage.maxRSS > parentPeak * 1.1) run.memBytes = Math.max(run.memBytes, usage.maxRSS)
       }
       markExited()
       child.emit('exit', code, signal)
@@ -379,7 +388,7 @@ export async function settleCommandMetrics(id: string, info: CommandInfo): Promi
     const leftover = run.endedAt ? await countSession(run.pid) : undefined
     await writeRecord(
       {
-        v: 1,
+        v: 2,
         ts: new Date(run.startedAt).toISOString(),
         sessionId: getSessionId(),
         toolUseId: id,

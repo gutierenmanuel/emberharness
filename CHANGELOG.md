@@ -47,6 +47,7 @@
 
 ### Correcciones
 
+- la memoria que sale bajo un comando Bash ya no es la de emberh: en los comandos cortos aparecía el pico de memoria de la propia sesión (un `true` marcaba 893 MB). En los de menos de 0,1 s ahora no sale memoria, porque no da tiempo a medirla. Las líneas de `bash-metrics` llevan `v: 2`; en las de `v: 1` no hay que usar `memBytes`
 - `emberh --model <modelo>` se respeta también con las cuentas Claude (`claude` y las `kind: anthropic`): el lanzador lo consumía y la sesión abría con el modelo por defecto. Un modelo heredado de la sesión emberh desde la que se abre no cuenta, y los reinicios (`/perfil`, reanudar aquí) conservan el de la sesión también en la cuenta `claude`
 - el modelo de un perfil (`--perfil`) ahora se aplica también con cuentas Claude distintas de `claude` (p. ej. `claude-work` con `"model": "sonnet"`); antes solo valía con la cuenta literal `claude` y la sesión arrancaba con el modelo por defecto
 - `fnharness --perfil <p>` no aplicaba la cuenta del perfil cuando el shell colgaba de otra sesión fnharness (heredaba `CLAUDE_MULTIMODEL_ACCOUNT` y `FNHARNESS_ACCOUNT` y esa cuenta ganaba): el lanzador marca con `FNHARNESS_ACCOUNT_FLAG=1` un `--account` explícito y `bootPerfil` ignora la cuenta heredada; precedencia `--account` > cuenta del perfil > predeterminada
