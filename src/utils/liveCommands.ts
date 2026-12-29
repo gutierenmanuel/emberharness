@@ -32,7 +32,7 @@ export type LiveSnapshot = { sessions: number; commands: LiveCommand[]; samples:
 
 /** El comando que pidió el agente, sacado de la orden que emberh pasa al shell (bashProvider.ts). Null si no es una. */
 export function commandFromShellArgs(args: string[]): string | null {
-  const quoted = /(?:^| && )eval ([\s\S]*) && pwd -P >\| \S+$/.exec(args.at(-1) ?? '')?.[1]?.replace(/ \\?< \/dev\/null/, '')
+  const quoted = /(?:^| && )eval ([\s\S]*) && pwd -P >\| \S+$/.exec(args.at(-1) ?? '')?.[1]?.replace(/ \\?< \/dev\/null$/, '')
   if (quoted === undefined) return null
   if (/^"[\s\S]*"$/.test(quoted)) return quoted.slice(1, -1).replace(/\\(["\\$`!])/g, '$1')
   return quoted.replace(/^'([\s\S]*)'$/, '$1').replace(/'"'"'|'\\''/g, "'")

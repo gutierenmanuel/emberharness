@@ -48,6 +48,7 @@
 
 ### Correcciones
 
+- los comandos Bash llegan al shell tal como se escriben. En los de una línea con comillas simples, `!` se convertía en `\!`: `kill $!` no paraba nada y dejaba el proceso vivo, e `if ! grep` daba `command not found: !`. En las tuberías se perdían `$!` y `$?`. Además, un comando que lee la entrada al principio (`cat; echo x`) ya no se queda colgado hasta el tope de tiempo
 - la memoria que sale bajo un comando Bash ya no es la de emberh: en los comandos cortos aparecía el pico de memoria de la propia sesión (un `true` marcaba 893 MB). En los de menos de 0,1 s ahora no sale memoria, porque no da tiempo a medirla. Las líneas de `bash-metrics` llevan `v: 2`; en las de `v: 1` no hay que usar `memBytes`
 - `emberh --model <modelo>` se respeta también con las cuentas Claude (`claude` y las `kind: anthropic`): el lanzador lo consumía y la sesión abría con el modelo por defecto. Un modelo heredado de la sesión emberh desde la que se abre no cuenta, y los reinicios (`/perfil`, reanudar aquí) conservan el de la sesión también en la cuenta `claude`
 - el modelo de un perfil (`--perfil`) ahora se aplica también con cuentas Claude distintas de `claude` (p. ej. `claude-work` con `"model": "sonnet"`); antes solo valía con la cuenta literal `claude` y la sesión arrancaba con el modelo por defecto
