@@ -120,6 +120,7 @@ const buddy = feature('BUDDY')
   : null
 /* eslint-enable @typescript-eslint/no-require-imports */
 import forkCmd from './commands/fork/index.js'
+import procesos from './commands/procesos/index.js'
 import sesiones from './commands/sesiones/index.js'
 import subtaskCmd from './commands/subtask/index.js'
 import thinkback from './commands/thinkback/index.js'
@@ -362,6 +363,7 @@ const COMMANDS = memoize((): Command[] => [
   passes,
   ...(peersCmd ? [peersCmd] : []),
   sesiones,
+  procesos,
   tasks,
   ...(workflowsCmd ? [workflowsCmd] : []),
   ...(torch ? [torch] : []),

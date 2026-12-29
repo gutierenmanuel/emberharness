@@ -2,7 +2,9 @@ import { c as _c } from "react/compiler-runtime";
 import React from 'react';
 import stripAnsi from 'strip-ansi';
 import { Box, Text } from '../../ink.js';
+import type { CommandNow } from '../../utils/commandMetrics.js';
 import { formatFileSize } from '../../utils/format.js';
+import { nowText } from '../CommandCost.js';
 import { MessageResponse } from '../MessageResponse.js';
 import { OffscreenFreeze } from '../OffscreenFreeze.js';
 import { ShellTimeDisplay } from './ShellTimeDisplay.js';
@@ -15,9 +17,11 @@ type Props = {
   timeoutMs?: number;
   taskId?: string;
   verbose: boolean;
+  /** Si trabaja o a qué espera, según su última foto. */
+  now?: CommandNow;
 };
 export function ShellProgressMessage(t0) {
-  const $ = _c(30);
+  const $ = _c(32);
   const {
     output,
     fullOutput,
@@ -25,8 +29,10 @@ export function ShellProgressMessage(t0) {
     totalLines,
     totalBytes,
     timeoutMs,
-    verbose
+    verbose,
+    now
   } = t0;
+  const nowLabel = now ? nowText(now) : "";
   let t1;
   if ($[0] !== fullOutput) {
     t1 = stripAnsi(fullOutput.trim());
@@ -61,10 +67,11 @@ export function ShellProgressMessage(t0) {
       t3 = $[7];
     }
     let t4;
-    if ($[8] !== elapsedTimeSeconds || $[9] !== timeoutMs) {
-      t4 = <MessageResponse><OffscreenFreeze>{t3}<ShellTimeDisplay elapsedTimeSeconds={elapsedTimeSeconds} timeoutMs={timeoutMs} /></OffscreenFreeze></MessageResponse>;
+    if ($[8] !== elapsedTimeSeconds || $[9] !== timeoutMs || $[30] !== nowLabel) {
+      t4 = <MessageResponse><OffscreenFreeze>{t3}<ShellTimeDisplay elapsedTimeSeconds={elapsedTimeSeconds} timeoutMs={timeoutMs} />{nowLabel ? <Text dimColor={true}> {nowLabel}</Text> : null}</OffscreenFreeze></MessageResponse>;
       $[8] = elapsedTimeSeconds;
       $[9] = timeoutMs;
+      $[30] = nowLabel;
       $[10] = t4;
     } else {
       t4 = $[10];
@@ -124,11 +131,12 @@ export function ShellProgressMessage(t0) {
     t8 = $[22];
   }
   let t9;
-  if ($[23] !== t6 || $[24] !== t7 || $[25] !== t8) {
-    t9 = <Box flexDirection="row" gap={1}>{t6}{t7}{t8}</Box>;
+  if ($[23] !== t6 || $[24] !== t7 || $[25] !== t8 || $[31] !== nowLabel) {
+    t9 = <Box flexDirection="row" gap={1}>{t6}{t7}{nowLabel ? <Text dimColor={true}>{nowLabel}</Text> : null}{t8}</Box>;
     $[23] = t6;
     $[24] = t7;
     $[25] = t8;
+    $[31] = nowLabel;
     $[26] = t9;
   } else {
     t9 = $[26];

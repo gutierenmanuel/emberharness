@@ -33,6 +33,17 @@ El selector junta las sesiones de toda la máquina: las de fnharness y las de Cl
 
 Reglas: una sesión viva nunca se reanuda sobre su propio transcript (dos procesos escribirían el mismo `.jsonl`): solo se ofrece "Bifurcar aquí" (`--resume <sid> --fork-session`). Reanudar o bifurcar aquí cierra esta sesión y pide al lanzador `bin/fnharness` que relance el CLI en el directorio de la otra (`--chdir`); con `./cli` directo se muestra el comando a mano. Una conversación de `claude` no se reanuda en fnharness. Adjuntar a Element escribe en la misma TUI que el puente de Matrix, con `-f ignore-size`. Código: `src/utils/sessionDirectory/` (puro: `merge`, `origin`, `actions`, `rows`; impuro: `sources`, `jump/*`) y `src/components/sessions/`. Plan y estado: `docs/plans/session_switcher.md`.
 
+### 2.12c bis Comandos en marcha (`/procesos`)
+
+Panel que se refresca cada segundo con los comandos Bash que corren ahora en todas las sesiones de la máquina: sesión, cuánto llevan, CPU, memoria, si trabajan o a qué esperan y qué hacen. Se abre también con el modelo trabajando y no corta el turno. Solo Linux.
+
+| Entrada | Qué pasa |
+|---|---|
+| `↑`/`↓` | Elige un comando: debajo salen su orden y sus procesos, cada hijo debajo de su padre. |
+| `Esc` | Cierra el panel sin dejar rastro en la conversación. |
+
+Lee `/proc`, así que ve también las sesiones abiertas con una versión anterior; de esas enseña la orden en lugar de la descripción. Un comando «trabaja» si desde la foto anterior gastó al menos una décima parte de un núcleo. Código: `src/utils/liveCommands.ts` y `src/commands/procesos/`.
+
 ### 2.12d Deshacer, rehacer y suspender (Ctrl+Z)
 
 Ctrl+Z **nunca suspende ni cierra la sesión**: suspender un proceso congela los subagentes en segundo plano y los corta. Es una tecla más del prompt.

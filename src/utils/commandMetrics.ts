@@ -7,7 +7,7 @@ import type { ChildProcess } from 'child_process'
 import { EventEmitter } from 'events'
 import { readFileSync } from 'fs'
 import { appendFile, mkdir, readdir, readFile, readlink } from 'fs/promises'
-import { join } from 'path'
+import { basename, join } from 'path'
 import { getSessionId } from '../bootstrap/state.js'
 import { redactSecrets } from '../services/teamMemorySync/secretScanner.js'
 import { logForDebugging } from './debug.js'
@@ -46,6 +46,14 @@ export type CommandMetrics = {
   leftover?: number
 }
 
+/** Qué hace un comando en marcha: trabaja (`cpu`) o a qué espera, y el proceso que lo explica. */
+export type CommandNow = { waitingOn: WaitKind; waitingProc: string; pid: number }
+
+export type ProcSample = { pid: number; parent: number; name: string; kind: WaitKind; cpuMs: number; leaf: boolean }
+
+/** Foto de un comando con todos sus hijos. */
+export type TreeSample = { at: number; rss: number; cpuMs: number; procs: ProcSample[] }
+
 type Phase = 'preHooksMs' | 'permissionMs'
 
 type Run = {
@@ -60,6 +68,8 @@ type Run = {
   pressureEnd?: Pressure | null
   seen: Map<string, number>
   samples: number
+  last?: TreeSample
+  now?: CommandNow
   exited: Promise<void>
   isBackgrounded: () => boolean
 }
@@ -118,6 +128,12 @@ export function parseStat(text: string): { name: string; state: string; session:
   return { name: text.slice(text.indexOf('(') + 1, close), state: fields[0]!, session: Number(fields[3]) }
 }
 
+/** CPU gastada por un proceso y por los hijos que ya recogió. El kernel la cuenta en centésimas de segundo. */
+export function parseCpuMs(stat: string): number {
+  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ')
+  return fields.slice(11, 15).reduce((total, ticks) => total + Number(ticks), 0) * 10
+}
+
 /** A qué espera un proceso según su estado y la función del kernel en la que está parado. */
 export function classifyWait(state: string, wchan: string, stdin = ''): WaitKind {
   if (state === 'R') return 'cpu'
@@ -125,45 +141,75 @@ export function classifyWait(state: string, wchan: string, stdin = ''): WaitKind
   if (/tty|wait_woken/.test(wchan) && /^\/dev\/(pts|tty)/.test(stdin)) return 'teclado'
   if (/lock|futex/.test(wchan)) return 'candado'
   if (/nanosleep/.test(wchan)) return 'pausa'
-  if (/poll|select|sk_wait|inet_|tcp_|unix_stream|skb_/.test(wchan)) return 'red'
+  if (/poll|select|sk_wait|wait_woken|inet_|tcp_|unix_stream|skb_/.test(wchan)) return 'red'
   return 'otro'
 }
 
-async function childrenOf(pid: number): Promise<number[]> {
+export async function childrenOf(pid: number): Promise<number[]> {
   const threads = await readdir(`/proc/${pid}/task`).catch(() => [])
   const lists = await Promise.all(threads.map(t => readFile(`/proc/${pid}/task/${t}/children`, 'utf8').catch(() => '')))
   return lists.flatMap(l => l.split(' ').filter(Boolean).map(Number))
 }
 
-async function sampleTree(root: number): Promise<{ rss: number; leaves: { name: string; kind: WaitKind }[] }> {
-  let rss = 0
-  const leaves: { name: string; kind: WaitKind }[] = []
-  const visit = async (pid: number): Promise<void> => {
+/** Node llama «MainThread» a su proceso, que no dice nada: se usa el programa que ejecuta (`tsc`). */
+async function nodeProgram(pid: number): Promise<string> {
+  const [node = '', script = ''] = (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).split('\0')
+  return basename(script && !script.startsWith('-') ? script : node) || 'node'
+}
+
+export async function sampleTree(root: number): Promise<TreeSample> {
+  const sample: TreeSample = { at: Date.now(), rss: 0, cpuMs: 0, procs: [] }
+  const visit = async (pid: number, parent: number): Promise<void> => {
     const [stat, status, children] = await Promise.all([
       readFile(`/proc/${pid}/stat`, 'utf8').catch(() => ''),
       readFile(`/proc/${pid}/status`, 'utf8').catch(() => ''),
       childrenOf(pid),
     ])
     if (!stat) return
-    rss += Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0) * 1024
-    if (children.length > 0) {
-      await Promise.all(children.map(visit))
+    const { name: comm, state } = parseStat(stat)
+    const name = comm === 'MainThread' ? await nodeProgram(pid) : comm
+    const proc: ProcSample = { pid, parent, name, kind: 'otro', cpuMs: parseCpuMs(stat), leaf: children.length === 0 }
+    sample.procs.push(proc)
+    sample.cpuMs += proc.cpuMs
+    sample.rss += Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0) * 1024
+    if (!proc.leaf) {
+      await Promise.all(children.map(child => visit(child, pid)))
       return
     }
     const [wchan, stdin] = await Promise.all([
       readFile(`/proc/${pid}/wchan`, 'utf8').catch(() => ''),
       readlink(`/proc/${pid}/fd/0`).catch(() => ''),
     ])
-    const { name, state } = parseStat(stat)
-    leaves.push({ name, kind: classifyWait(state, wchan, stdin) })
+    proc.kind = classifyWait(state, wchan, stdin)
   }
-  await visit(root)
-  return { rss, leaves }
+  await visit(root, 0)
+  return sample
 }
 
 /** De un árbol de procesos, el que explica la espera: uno que trabaja, si no uno con causa conocida. */
 export function mainLeaf<T extends { kind: WaitKind }>(leaves: T[]): T | undefined {
   return leaves.find(l => l.kind === 'cpu') ?? leaves.find(l => l.kind !== 'otro') ?? leaves[0]
+}
+
+/** Desde esta parte de un núcleo se dice que un comando trabaja. */
+const WORKING_SHARE = 0.1
+
+/**
+ * Qué hace un comando ahora. Con una foto anterior manda la CPU gastada entre las dos: en un instante suelto, uno que
+ * trabaja puede pillarse parado, y uno que espera, despierto.
+ */
+export function describeNow(sample: TreeSample, before?: TreeSample): CommandNow | undefined {
+  const leaves = sample.procs.filter(p => p.leaf)
+  let main = mainLeaf(leaves)
+  if (before) {
+    const spent = (p: ProcSample) => p.cpuMs - (before.procs.find(b => b.pid === p.pid)?.cpuMs ?? 0)
+    if (sample.cpuMs - before.cpuMs >= WORKING_SHARE * (sample.at - before.at)) {
+      const busiest = sample.procs.reduce((a, b) => (spent(b) > spent(a) ? b : a))
+      return { waitingOn: 'cpu', waitingProc: busiest.name, pid: busiest.pid }
+    }
+    main = mainLeaf(leaves.filter(p => p.kind !== 'cpu')) ?? main
+  }
+  return main && { waitingOn: main.kind, waitingProc: main.name, pid: main.pid }
 }
 
 async function countSession(session: number): Promise<number> {
@@ -176,28 +222,33 @@ async function countSession(session: number): Promise<number> {
   }).length
 }
 
-/** Primeras muestras rápidas para los comandos cortos; luego una por segundo, y menos en los que duran horas. */
-function nextSampleDelay(samples: number, elapsedMs: number): number {
-  if (samples === 0) return 100
-  if (samples === 1) return 300
-  return Math.min(30_000, Math.max(1000, elapsedMs / 30))
+/**
+ * Primeras muestras rápidas para los comandos cortos; luego una por segundo, que es lo que se enseña en vivo. En
+ * segundo plano se espacian, porque pueden durar horas.
+ */
+function nextSampleDelay(run: Run): number {
+  if (run.samples === 0) return 100
+  if (run.samples === 1) return 300
+  return run.isBackgrounded() ? Math.min(30_000, Math.max(1000, (Date.now() - run.startedAt) / 30)) : 1000
 }
 
 function startSampler(run: Run): void {
   const schedule = () => {
     setTimeout(async () => {
       if (run.endedAt) return
-      const { rss, leaves } = await sampleTree(run.pid)
+      const sample = await sampleTree(run.pid)
       if (run.endedAt) return
-      run.memBytes = Math.max(run.memBytes, rss)
-      const leaf = mainLeaf(leaves)
+      run.memBytes = Math.max(run.memBytes, sample.rss)
+      const leaf = mainLeaf(sample.procs.filter(p => p.leaf))
       if (leaf) {
         const key = `${leaf.kind} ${leaf.name}`
         run.seen.set(key, (run.seen.get(key) ?? 0) + 1)
       }
+      run.now = describeNow(sample, run.last)
+      run.last = sample
       run.samples++
       schedule()
-    }, nextSampleDelay(run.samples, Date.now() - run.startedAt)).unref()
+    }, nextSampleDelay(run)).unref()
   }
   schedule()
 }
@@ -219,6 +270,9 @@ class MeasuredChild extends EventEmitter {
   }
 }
 
+/** Variable con la que cada comando lleva encima su descripción, para que /procesos la lea desde otra sesión. */
+export const LABEL_ENV = 'EMBERH_BASH_LABEL'
+
 /**
  * Como `spawn` con la salida a un fichero, pero con Bun.spawn: es la única forma de que el kernel entregue el gasto
  * exacto (wait4) del shell y de los hijos que recogió. Lanza si el binario no arranca.
@@ -227,7 +281,13 @@ export function spawnMeasured(
   id: string,
   binary: string,
   args: string[],
-  options: { env: Record<string, string | undefined>; cwd: string; outputFd: number; detached: boolean },
+  options: {
+    env: Record<string, string | undefined>
+    cwd: string
+    outputFd: number
+    detached: boolean
+    label?: string
+  },
 ): ChildProcess {
   const parentPeak = readPeakRss()
   const pressureStart = readPressure()
@@ -240,7 +300,8 @@ export function spawnMeasured(
   let run!: Run
   const proc = Bun.spawn([binary, ...args], {
     cwd: options.cwd,
-    env: options.env,
+    // Siempre se pone, aunque vaya vacía: así no se hereda la de un emberh lanzado desde otro.
+    env: { ...options.env, [LABEL_ENV]: safeCommand(options.label ?? '') },
     stdio: ['pipe', options.outputFd, options.outputFd],
     detached: options.detached,
     onExit(sub, code, signal) {
@@ -286,6 +347,11 @@ export function spawnMeasured(
 export function trackCommandStatus(id: string, isBackgrounded: () => boolean): void {
   const run = entries.get(id)?.run
   if (run) run.isBackgrounded = isBackgrounded
+}
+
+/** Qué está haciendo un comando en marcha, según su última foto. */
+export function commandNow(id: string | undefined): CommandNow | undefined {
+  return id === undefined ? undefined : entries.get(id)?.run?.now
 }
 
 // ---------------------------------------------------------------------------

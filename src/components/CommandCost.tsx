@@ -1,11 +1,11 @@
 import * as React from 'react';
 import { Box, Text } from '../ink.js';
 import type { NormalizedMessage } from '../types/message.js';
-import type { CommandMetrics, WaitKind } from '../utils/commandMetrics.js';
+import type { CommandMetrics, CommandNow, WaitKind } from '../utils/commandMetrics.js';
 import { formatFileSize } from '../utils/format.js';
 
 /** Desde aquí se resalta: el mismo umbral que el tiempo entre horas del historial. */
-const SLOW_MS = 30_000;
+export const SLOW_MS = 30_000;
 /** Por debajo no se explica la espera: hay pocas muestras y no importa. */
 const EXPLAIN_MS = 2000;
 const WAIT_LABEL: Record<Exclude<WaitKind, 'cpu' | 'otro'>, string> = {
@@ -15,6 +15,16 @@ const WAIT_LABEL: Record<Exclude<WaitKind, 'cpu' | 'otro'>, string> = {
   pausa: 'en pausa (sleep)',
   teclado: 'esperando teclado'
 };
+
+/** Qué hace un proceso ahora: «trabajando», «esperando red», «en pausa (sleep)». */
+export function stateText(kind: WaitKind): string {
+  return kind === 'cpu' ? 'trabajando' : kind === 'otro' ? 'esperando' : WAIT_LABEL[kind];
+}
+
+/** Lo mismo para un comando entero, con el proceso que lo explica: «trabajando (tsc)», «esperando red (adb)». */
+export function nowText({ waitingOn, waitingProc }: CommandNow): string {
+  return waitingOn === 'pausa' ? stateText(waitingOn) : `${stateText(waitingOn)} (${waitingProc})`;
+}
 
 export function formatMs(ms: number): string {
   if (ms < 100) return `${Math.round(ms)}ms`;

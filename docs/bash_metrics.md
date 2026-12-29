@@ -5,6 +5,8 @@ Cada comando que lanza la herramienta Bash deja dos cosas:
 - **Una línea debajo de su salida**: `8.2s · CPU 0.3s (4%) · 340MB · disco 20MB · esperando red (curl) · hooks 1.1s`. Solo sale lo que pesa. Desde 30 s va en color de aviso. En un grupo plegado sale la suma.
 - **Una línea JSON** en `~/.fnharness/bash-metrics/AAAA-MM-DD.jsonl` (carpeta 0700, ficheros 0600). También los comandos en segundo plano, que se apuntan al terminar.
 
+Mientras corre, la línea `Running… (12s)` dice además si trabaja o a qué espera (`esperando red (adb)`), con un segundo de retraso como mucho. `/procesos` enseña lo mismo de todas las sesiones a la vez (`docs/COMMANDS.md`); para eso cada comando lleva su descripción en la variable `EMBERH_BASH_LABEL`.
+
 `FNHARNESS_BASH_METRICS=0` lo apaga y vuelve al lanzamiento de antes. Solo funciona en Linux.
 
 ## Campos

@@ -19,7 +19,7 @@ import { useSelectedMessageBg } from '../messageActions.js';
 import { PrBadge } from '../PrBadge.js';
 import { deltaInGroup, groupToolUses, messageTime } from '../messageTime.js';
 import { NestedTimeGutter } from '../TimeGutter.js';
-import { CommandCost, commandMetricsOf } from '../CommandCost.js';
+import { CommandCost, commandMetricsOf, nowText } from '../CommandCost.js';
 import { ToolUseLoader } from '../ToolUseLoader.js';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -274,6 +274,7 @@ export function CollapsedReadSearchContent({
   if (isFullscreenEnvEnabled() && isActiveGroup) {
     let elapsed: number | undefined;
     let lines = 0;
+    let now = '';
     for (const id_1 of toolUseIds) {
       if (!inProgressToolUseIDs.has(id_1)) continue;
       const data = lookups.progressMessagesByToolUseID.get(id_1)?.at(-1)?.data;
@@ -283,11 +284,12 @@ export function CollapsedReadSearchContent({
       if (elapsed === undefined || data.elapsedTimeSeconds > elapsed) {
         elapsed = data.elapsedTimeSeconds;
         lines = data.totalLines;
+        now = data.now ? ` · ${nowText(data.now)}` : '';
       }
     }
     if (elapsed !== undefined && elapsed >= 2) {
       const time = formatDuration(elapsed * 1000);
-      shellProgressSuffix = lines > 0 ? ` (${time} · ${lines} ${lines === 1 ? 'line' : 'lines'})` : ` (${time})`;
+      shellProgressSuffix = (lines > 0 ? ` (${time} · ${lines} ${lines === 1 ? 'line' : 'lines'})` : ` (${time})`) + now;
     }
   }
 
