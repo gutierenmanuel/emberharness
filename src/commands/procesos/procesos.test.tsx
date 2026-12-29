@@ -11,6 +11,7 @@ test('dice en una frase si trabaja o a qué espera', () => {
   expect(nowText(doing('cpu', 'tsc'))).toBe('trabajando (tsc)')
   expect(nowText(doing('red', 'adb'))).toBe('esperando red (adb)')
   expect(nowText(doing('pausa', 'sleep'))).toBe('en pausa (sleep)')
+  expect(nowText(doing('pausa', 'python3'))).toBe('en pausa (python3)')
   expect(nowText(doing('otro', 'java'))).toBe('esperando (java)')
 })
 
@@ -29,6 +30,8 @@ describe('procesos de un comando', () => {
     name,
     kind,
     cpuMs: 0,
+    ownCpuMs: 0,
+    rss: 0,
     leaf,
   })
   test('cada hijo va debajo de su padre y solo hablan los que no tienen hijos', () => {

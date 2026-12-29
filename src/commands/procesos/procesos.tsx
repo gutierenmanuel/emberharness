@@ -1,6 +1,6 @@
 import figures from 'figures'
 import * as React from 'react'
-import { formatMs, nowText, SLOW_MS, stateText } from '../../components/CommandCost.js'
+import { formatMs, nowText, stateColor, stateText } from '../../components/CommandCost.js'
 import { Dialog } from '../../components/design-system/Dialog.js'
 import { useTerminalSize } from '../../hooks/useTerminalSize.js'
 import { useInterval } from '../../ink/hooks/use-interval.js'
@@ -53,9 +53,6 @@ export function treeLines({ procs, now }: Pick<LiveCommand, 'procs' | 'now'>): T
       ])
   return under(0, 0)
 }
-
-const stateColor = (kind: WaitKind | undefined, elapsedMs: number) =>
-  kind === 'cpu' ? 'success' : elapsedMs >= SLOW_MS ? 'warning' : undefined
 
 type CellsProps = {
   wide: boolean

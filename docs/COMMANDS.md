@@ -35,7 +35,7 @@ Reglas: una sesión viva nunca se reanuda sobre su propio transcript (dos proces
 
 ### 2.12c bis Comandos en marcha (`/procesos`)
 
-Panel que se refresca cada segundo con los comandos Bash que corren ahora en todas las sesiones de la máquina: sesión, cuánto llevan, CPU, memoria, si trabajan o a qué esperan y qué hacen. Se abre también con el modelo trabajando y no corta el turno. Solo Linux.
+Panel que se refresca cada segundo con los comandos Bash que corren ahora en todas las sesiones de la máquina: sesión, cuánto llevan, CPU, memoria, si trabajan o a qué esperan y qué hacen. Solo se abre si se escribe: los procesos del comando que lanza esta terminal salen ya en su propio bloque (`docs/bash_metrics.md`). Se puede abrir con el modelo trabajando y no corta el turno. Solo Linux.
 
 | Entrada | Qué pasa |
 |---|---|

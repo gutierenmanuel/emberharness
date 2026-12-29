@@ -12,18 +12,23 @@ const WAIT_LABEL: Record<Exclude<WaitKind, 'cpu' | 'otro'>, string> = {
   red: 'esperando red',
   disco: 'esperando disco',
   candado: 'esperando un candado',
-  pausa: 'en pausa (sleep)',
+  pausa: 'en pausa',
   teclado: 'esperando teclado'
 };
 
-/** Qué hace un proceso ahora: «trabajando», «esperando red», «en pausa (sleep)». */
+/** Qué hace un proceso ahora: «trabajando», «esperando red», «en pausa». */
 export function stateText(kind: WaitKind): string {
   return kind === 'cpu' ? 'trabajando' : kind === 'otro' ? 'esperando' : WAIT_LABEL[kind];
 }
 
-/** Lo mismo para un comando entero, con el proceso que lo explica: «trabajando (tsc)», «esperando red (adb)». */
+/** Verde si trabaja; de aviso si el comando lleva rato y está esperando. */
+export function stateColor(kind: WaitKind | undefined, elapsedMs: number): 'success' | 'warning' | undefined {
+  return kind === 'cpu' ? 'success' : elapsedMs >= SLOW_MS ? 'warning' : undefined;
+}
+
+/** Lo que hace un comando entero, con el proceso que lo explica: «trabajando (tsc)», «esperando red (adb)». */
 export function nowText({ waitingOn, waitingProc }: CommandNow): string {
-  return waitingOn === 'pausa' ? stateText(waitingOn) : `${stateText(waitingOn)} (${waitingProc})`;
+  return `${stateText(waitingOn)} (${waitingProc})`;
 }
 
 export function formatMs(ms: number): string {
@@ -42,7 +47,7 @@ function waitText(m: CommandMetrics): string | null {
   if (m.execMs < EXPLAIN_MS || !m.waitingOn || m.waitingOn === 'cpu' || m.waitingOn === 'otro') return null;
   const cpu = cpuMs(m);
   if (cpu !== undefined && cpu >= m.execMs / 2) return null;
-  return `${WAIT_LABEL[m.waitingOn]}${m.waitingProc && m.waitingOn !== 'pausa' ? ` (${m.waitingProc})` : ''}`;
+  return `${WAIT_LABEL[m.waitingOn]}${m.waitingProc ? ` (${m.waitingProc})` : ''}`;
 }
 
 /** «8.2s · CPU 0.3s (4%) · 340MB · disco 20MB · esperando red (curl) · hooks 1.1s»: solo sale lo que pesa. */

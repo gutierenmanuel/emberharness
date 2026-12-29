@@ -18,7 +18,7 @@ import { parseForSecurity } from '../../utils/bash/ast.js';
 import { splitCommand_DEPRECATED, splitCommandWithOperators } from '../../utils/bash/commands.js';
 import { extractClaudeCodeHints } from '../../utils/claudeCodeHints.js';
 import { detectCodeIndexingFromCommand } from '../../utils/codeIndexing.js';
-import { commandNow } from '../../utils/commandMetrics.js';
+import { commandLive } from '../../utils/commandMetrics.js';
 import { isEnvTruthy } from '../../utils/envUtils.js';
 import { isENOENT, ShellError } from '../../utils/errors.js';
 import { detectFileEncoding, detectLineEndings, getFileModificationTime, writeTextContent } from '../../utils/file.js';
@@ -674,7 +674,7 @@ export const BashTool = buildTool({
               totalBytes: progress.totalBytes,
               taskId: progress.taskId,
               timeoutMs: progress.timeoutMs,
-              now: commandNow(toolUseContext.toolUseId)
+              live: commandLive(toolUseContext.toolUseId)
             }
           });
         }

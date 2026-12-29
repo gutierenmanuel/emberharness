@@ -1,4 +1,4 @@
-/** Comandos en vivo en la TUI real: la línea «Running…» dice a qué espera, y /procesos se abre con el comando en marcha. */
+/** Comandos en vivo en la TUI real: el bloque de Bash enseña sus procesos, y /procesos se abre con el comando en marcha. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
 import { writeFileSync } from 'fs'
 import { join } from 'path'
@@ -48,7 +48,7 @@ afterAll(() => server.stop(true))
 const pause = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 describe.skipIf(!hasCli)('comandos en vivo', () => {
-  test('dice a qué espera mientras corre, y /procesos lo enseña sin cortar el turno', async () => {
+  test('el bloque enseña sus procesos mientras corre, y /procesos se abre sin cortar el turno', async () => {
     const { configDir, cwd } = makeSandbox()
     writeFileSync(join(configDir, 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash(sleep:*)'] } }))
     // Con otro HOME no se ven las sesiones reales de la persona.
@@ -58,7 +58,9 @@ describe.skipIf(!hasCli)('comandos en vivo', () => {
       await tui.waitFor(/for shortcuts|bypass|simple mode|❯|>/i, 30_000)
       await pause(2000)
       tui.line('duerme un rato')
-      await tui.waitFor('en pausa (sleep)', 20_000)
+      await tui.waitFor('sleep en pausa CPU 0%', 20_000)
+      // El panel de todas las sesiones no se abre solo.
+      expect(tui.text()).not.toContain('en marcha:')
 
       tui.line('/procesos')
       await tui.waitFor('1 comando en marcha: 1 espera', 10_000)

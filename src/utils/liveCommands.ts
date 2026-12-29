@@ -5,8 +5,8 @@
 import { readFile } from 'fs/promises'
 import {
   childrenOf,
-  type CommandNow,
-  describeNow,
+  type CommandLive,
+  describeLive,
   LABEL_ENV,
   type ProcSample,
   safeCommand,
@@ -18,17 +18,13 @@ import { readRegistryEntries } from './sessionDirectory/registryReader.js'
 
 export type LiveSession = { pid: number; name: string }
 
-export type LiveCommand = {
+export type LiveCommand = CommandLive & {
   pid: number
   session: string
   /** Lo que el agente dijo que hace; vacío si su versión de emberh aún no lo apunta. */
   description: string
   command: string
   elapsedMs: number
-  /** Parte de un núcleo que gasta desde la foto anterior; en la primera, la media desde que arrancó. */
-  cpuShare: number
-  memBytes: number
-  now: CommandNow
   procs: ProcSample[]
 }
 
@@ -72,21 +68,18 @@ export async function readLiveCommands(previous?: LiveSnapshot, sessions?: LiveS
       read(`/proc/${pid}/environ`),
       read(`/proc/${pid}/stat`),
     ])
-    const before = previous?.samples.get(pid)
-    const now = describeNow(sample, before)
-    if (!now || !stat) return null // terminó mientras se leía
-    samples.set(pid, sample)
+    if (!stat) return null // terminó mientras se leía
     const elapsedMs = elapsedOf(stat, uptimeMs)
-    const [spentMs, overMs] = before ? [sample.cpuMs - before.cpuMs, sample.at - before.at] : [sample.cpuMs, elapsedMs]
+    const live = describeLive(sample, previous?.samples.get(pid), elapsedMs)
+    if (!live) return null
+    samples.set(pid, sample)
     return {
+      ...live,
       pid,
       session,
       description: environ.split('\0').find(e => e.startsWith(`${LABEL_ENV}=`))?.slice(LABEL_ENV.length + 1) ?? '',
       command: safeCommand(command),
       elapsedMs,
-      cpuShare: Math.max(0, spentMs / Math.max(1, overMs)),
-      memBytes: sample.rss,
-      now,
       procs: sample.procs,
     }
   }
