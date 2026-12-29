@@ -93,7 +93,7 @@ describe('comandos reales', () => {
     expect(m.cpuUserMs! + m.cpuSysMs!).toBeGreaterThan(100)
     expect(m.preHooksMs).toBe(5)
     const saved = await record('a')
-    expect(saved).toMatchObject({ v: 1, exitCode: 3, background: false, command, leftover: 0 })
+    expect(saved).toMatchObject({ v: 2, exitCode: 3, background: false, command, leftover: 0 })
     expect(statSync(commandMetricsDir()).mode & 0o777).toBe(0o700)
   })
 
@@ -103,6 +103,22 @@ describe('comandos reales', () => {
     const m = (await settle('b', 'true'))!
     expect(m.memBytes ?? 0).toBeLessThan(100 * 1024 * 1024)
     expect(ballast.length).toBeGreaterThan(0)
+  })
+
+  test('tampoco hereda un pico de memoria que emberh ya soltó', async () => {
+    const MB = 1024 * 1024
+    const peak = (() => {
+      const ballast = Buffer.alloc(400 * MB, 1)
+      return ballast.length > 0 ? process.memoryUsage.rss() : 0
+    })()
+    for (let i = 0; i < 100 && process.memoryUsage.rss() > peak - 300 * MB; i++) {
+      Bun.gc(true)
+      await Bun.sleep(20)
+    }
+    expect(process.memoryUsage.rss()).toBeLessThan(peak - 300 * MB)
+    await (await run('g', 'true')).result
+    const m = (await settle('g', 'true'))!
+    expect(m.memBytes ?? 0).toBeLessThan(100 * MB)
   })
 
   test('dice a qué espera y cuenta lo que deja vivo', async () => {

@@ -11,6 +11,7 @@ Cada comando que lanza la herramienta Bash deja dos cosas:
 
 | Campo | Qué es |
 |---|---|
+| `v` | Versión del formato. En las líneas con `v` 1, `memBytes` puede ser la memoria de emberh y no la del comando: no la uses |
 | `ts`, `sessionId`, `toolUseId`, `agentId`, `cwd`, `description` | Cuándo, quién y dónde. `toolUseId` enlaza con el transcript |
 | `command` | Comando sin claves reconocibles, recortado a 2000 caracteres |
 | `totalMs` | Desde que el modelo lo pidió hasta que el resultado estuvo listo |
