@@ -137,7 +137,7 @@ describe('comandos reales', () => {
   })
 
   test('con dos fotos dice quién trabaja y cuánta CPU gasta', async () => {
-    const shell = await start('l2', `python3 -c 'while True: pass' & sleep 1.8; kill $!`)
+    const shell = await start('l2', `timeout 1.8 python3 -c 'while True: pass'`)
     await Bun.sleep(600)
     const first = await readLiveCommands(undefined, me)
     await Bun.sleep(600)
