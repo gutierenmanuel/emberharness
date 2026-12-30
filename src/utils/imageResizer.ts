@@ -21,6 +21,9 @@ import { logError } from './log.js'
 
 type ImageMediaType = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp'
 
+/** What the API takes. The codec also reads others (BMP), which come out as PNG. */
+const API_FORMATS = ['png', 'jpeg', 'gif', 'webp']
+
 // Error type constants for analytics (numeric to comply with logEvent restrictions)
 const ERROR_TYPE_MODULE_LOAD = 1
 const ERROR_TYPE_PROCESSING = 2
@@ -210,6 +213,7 @@ export async function maybeResizeAndDownsampleImageBuffer(
 
     // Check if the original file just works
     if (
+      API_FORMATS.includes(normalizedMediaType) &&
       originalSize <= IMAGE_TARGET_RAW_SIZE &&
       width <= IMAGE_MAX_WIDTH &&
       height <= IMAGE_MAX_HEIGHT
@@ -372,7 +376,9 @@ export async function maybeResizeAndDownsampleImageBuffer(
 
     return {
       buffer: resizedImageBuffer,
-      mediaType: normalizedMediaType,
+      // The codec may change the format (a GIF comes out as PNG) and the API
+      // rejects an image whose media type does not match its content.
+      mediaType: detectImageFormatFromBuffer(resizedImageBuffer).slice(6),
       dimensions: {
         originalWidth,
         originalHeight,
@@ -398,17 +404,17 @@ export async function maybeResizeAndDownsampleImageBuffer(
     // Calculate the base64 size (API limit is on base64-encoded length)
     const base64Size = Math.ceil((originalSize * 4) / 3)
 
-    // Size-under-5MB does not imply dimensions-under-cap. Don't return the
-    // raw buffer if the PNG header says it's oversized — fall through to
-    // ImageResizeError instead. PNG sig is 8 bytes, IHDR dims at 16-24.
+    // Once an image the API refuses is in the conversation, every later request
+    // fails too. So the raw buffer only goes through when its header proves it
+    // is a readable image within the dimension cap.
+    const size = readImageDimensions(imageBuffer)
+    if (!size) {
+      throw new ImageResizeError(
+        'Unable to read image — the content is not a valid PNG, JPEG, GIF or WebP.',
+      )
+    }
     const overDim =
-      imageBuffer.length >= 24 &&
-      imageBuffer[0] === 0x89 &&
-      imageBuffer[1] === 0x50 &&
-      imageBuffer[2] === 0x4e &&
-      imageBuffer[3] === 0x47 &&
-      (imageBuffer.readUInt32BE(16) > IMAGE_MAX_WIDTH ||
-        imageBuffer.readUInt32BE(20) > IMAGE_MAX_HEIGHT)
+      size.width > IMAGE_MAX_WIDTH || size.height > IMAGE_MAX_HEIGHT
 
     // If original image's base64 encoding is within API limit, allow it through uncompressed
     if (base64Size <= API_IMAGE_MAX_BASE64_SIZE && !overDim) {
@@ -519,7 +525,11 @@ export async function compressImageBuffer(
     }
 
     // If image is already within size limit, return as-is without processing
-    if (originalSize <= maxBytes) {
+    if (
+      originalSize <= maxBytes &&
+      metadata.width <= IMAGE_MAX_WIDTH &&
+      metadata.height <= IMAGE_MAX_HEIGHT
+    ) {
       return createCompressedImageResult(imageBuffer, format, originalSize)
     }
 
@@ -576,21 +586,35 @@ export async function compressImageBuffer(
   }
 }
 
-/**
- * Compresses an image buffer to fit within a token limit.
- * Converts tokens to bytes using the formula: maxBytes = (maxTokens / 0.125) * 0.75
- */
-export async function compressImageBufferWithTokenLimit(
+/** JPEG of the picture at that size, usually less than half the bytes of a PNG. */
+export async function encodeAsJpeg(
   imageBuffer: Buffer,
-  maxTokens: number,
-  originalMediaType?: string,
-): Promise<CompressedImageResult> {
-  // Convert token limit to byte limit
-  // base64 uses about 4/3 the original size, so we reverse this
-  const maxBase64Chars = Math.floor(maxTokens / 0.125)
-  const maxBytes = Math.floor(maxBase64Chars * 0.75)
+  width: number,
+  height: number,
+): Promise<Buffer> {
+  const sharp = await getImageProcessor()
+  return sharp(imageBuffer)
+    .resize(width, height, { fit: 'inside', withoutEnlargement: true })
+    .jpeg({ quality: 80 })
+    .toBuffer()
+}
 
-  return compressImageBuffer(imageBuffer, maxBytes, originalMediaType)
+/**
+ * Whether the image may have transparent pixels. Encoding it as JPEG would show
+ * the colour hidden under them: an erased background would look untouched.
+ */
+export function hasTransparency(buffer: Buffer): boolean {
+  switch (detectImageFormatFromBuffer(buffer)) {
+    case 'image/jpeg':
+      return false
+    case 'image/png': {
+      const colorType = buffer[25]
+      const beforePixels = buffer.subarray(0, buffer.indexOf('IDAT'))
+      return colorType === 4 || colorType === 6 || beforePixels.includes('tRNS')
+    }
+    default:
+      return true // GIF and WebP can have it, and are already light
+  }
 }
 
 /**
@@ -648,14 +672,18 @@ async function tryProgressiveResizing(
   sharp: SharpFunction,
 ): Promise<CompressedImageResult | null> {
   const scalingFactors = [1.0, 0.75, 0.5, 0.25]
+  const originalWidth = context.metadata.width || IMAGE_MAX_WIDTH
+  const originalHeight = context.metadata.height || IMAGE_MAX_HEIGHT
+  // Few bytes do not imply few pixels: start from the dimension cap.
+  const capScale = Math.min(
+    1,
+    IMAGE_MAX_WIDTH / originalWidth,
+    IMAGE_MAX_HEIGHT / originalHeight,
+  )
 
   for (const scalingFactor of scalingFactors) {
-    const newWidth = Math.round(
-      (context.metadata.width || 2000) * scalingFactor,
-    )
-    const newHeight = Math.round(
-      (context.metadata.height || 2000) * scalingFactor,
-    )
+    const newWidth = Math.round(originalWidth * capScale * scalingFactor)
+    const newHeight = Math.round(originalHeight * capScale * scalingFactor)
 
     let resizedImage = sharp(context.imageBuffer).resize(newWidth, newHeight, {
       fit: 'inside',
@@ -809,6 +837,73 @@ export function detectImageFormatFromBuffer(buffer: Buffer): ImageMediaType {
 
   // Default to PNG if unknown
   return 'image/png'
+}
+
+/**
+ * Pixel dimensions from the header of a PNG, JPEG, GIF or WebP, without
+ * decoding it. Null when the header is not one of those or is cut short.
+ */
+export function readImageDimensions(
+  buffer: Buffer,
+): { width: number; height: number } | null {
+  if (buffer.length < 30) return null
+  switch (detectImageFormatFromBuffer(buffer)) {
+    case 'image/gif':
+      return { width: buffer.readUInt16LE(6), height: buffer.readUInt16LE(8) }
+    case 'image/webp':
+      switch (buffer.toString('latin1', 12, 16)) {
+        case 'VP8X':
+          return {
+            width: buffer.readUIntLE(24, 3) + 1,
+            height: buffer.readUIntLE(27, 3) + 1,
+          }
+        case 'VP8L': {
+          const bits = buffer.readUInt32LE(21)
+          return {
+            width: (bits & 0x3fff) + 1,
+            height: ((bits >> 14) & 0x3fff) + 1,
+          }
+        }
+        case 'VP8 ':
+          return {
+            width: buffer.readUInt16LE(26) & 0x3fff,
+            height: buffer.readUInt16LE(28) & 0x3fff,
+          }
+        default:
+          return null
+      }
+    case 'image/jpeg': {
+      // Walk the segments until the frame header (SOF0-SOF15).
+      let i = 2
+      while (i + 9 <= buffer.length) {
+        if (buffer[i] !== 0xff) return null
+        const marker = buffer[i + 1]!
+        if (marker === 0xff) {
+          i += 1 // fill byte
+          continue
+        }
+        const isFrame =
+          marker >= 0xc0 &&
+          marker <= 0xcf &&
+          marker !== 0xc4 &&
+          marker !== 0xc8 &&
+          marker !== 0xcc
+        if (isFrame) {
+          return {
+            width: buffer.readUInt16BE(i + 7),
+            height: buffer.readUInt16BE(i + 5),
+          }
+        }
+        i += 2 + buffer.readUInt16BE(i + 2)
+      }
+      return null
+    }
+    default:
+      // detectImageFormatFromBuffer answers PNG for anything unknown.
+      return buffer.readUInt32BE(0) === 0x89504e47
+        ? { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) }
+        : null
+  }
 }
 
 /**

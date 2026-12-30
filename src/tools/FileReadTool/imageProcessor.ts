@@ -34,9 +34,28 @@ type SharpCreator = (options: SharpCreatorOptions) => SharpInstance
 let imageProcessorModule: { default: SharpFunction } | null = null
 let imageCreatorModule: { default: SharpCreator } | null = null
 
+/**
+ * Bun >= 1.4 has an image codec inside the runtime, with the subset of sharp's
+ * API used here. It is the only one that works in the compiled ./cli: the
+ * bundle cannot load sharp's native binding nor image-processor-napi, so there
+ * every resize failed and big images reached the API untouched.
+ */
+function getBunImageProcessor(): SharpFunction | null {
+  const BunImage = (
+    globalThis as { Bun?: { Image?: new (input: Buffer) => SharpInstance } }
+  ).Bun?.Image
+  return BunImage ? input => new BunImage(input) : null
+}
+
 export async function getImageProcessor(): Promise<SharpFunction> {
   if (imageProcessorModule) {
     return imageProcessorModule.default
+  }
+
+  const bunImage = getBunImageProcessor()
+  if (bunImage) {
+    imageProcessorModule = { default: bunImage }
+    return bunImage
   }
 
   if (isInBundledMode()) {

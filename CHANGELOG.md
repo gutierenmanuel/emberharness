@@ -50,6 +50,8 @@
 
 ### Correcciones
 
+- una imagen grande ya no deja muerta la sesión. El programa compilado no sabía reducir imágenes: una captura de más de 3000 px entraba entera, la API la rechazaba en cuanto la conversación pasaba de 20 imágenes y desde ahí fallaba todo, hasta `/compact`. Ahora se reducen a 2000 px al leerlas y se revisan otra vez antes de cada petición, así que una sesión que ya estaba muerta por esto revive con `--resume`. Un fichero que no es una imagen da un error al leerlo en vez de entrar en la conversación
+- las imágenes que se leen pesan menos de la mitad (JPEG al 80 %, a la misma resolución); las que tienen transparencia no se tocan
 - al reanudar una sesión de más de 5 MB vuelven también los resultados de las herramientas lanzadas en paralelo. Antes solo volvía uno de cada grupo, sin avisar
 - el texto que llega muy deprisa al prompt (tecleado con `xdotool`, autotecleo) ya no pierde los espacios ni arranca el dictado: cualquier otra tecla entre dos espacios reinicia la cuenta de Espacio mantenido. Antes, a partir del tercer espacio se los tragaba y, con Chati apagado, la sesión abría el micrófono un momento. Mantener Espacio sigue igual
 - los modelos de OpenAI que no admiten herramientas mientras razonan (`gpt-6-luna` en Chat Completions) ya funcionan: ante ese 400 concreto, la petición se repite con `reasoning_effort: "none"` y el proceso lo recuerda para ese modelo. Sin herramientas siguen razonando
