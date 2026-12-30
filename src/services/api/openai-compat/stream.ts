@@ -10,7 +10,7 @@ export type AnthropicEvent = Record<string, any>
 
 type ToolAcc = { id: string; name: string; args: string }
 
-type Chunk = {
+export type Chunk = {
   choices?: Array<{
     delta?: {
       content?: string | null

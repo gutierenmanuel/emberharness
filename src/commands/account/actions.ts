@@ -19,6 +19,7 @@ import {
 } from '../../services/api/openai-compat/accounts.js'
 import { findProvider, usableProviders, type Catalog } from '../../services/api/openai-compat/catalog.js'
 import { loadCatalog } from '../../services/api/openai-compat/catalogStore.js'
+import { signInWithChatgpt, signOutChatgpt } from '../../services/accounts/chatgptAuth.js'
 import { getProviderPresets } from '../../services/config/providers.js'
 import {
   MultimodelConfigError,
@@ -284,6 +285,32 @@ export function removeAccount(id: string, env = process.env): ActionResult {
   if (store.default === id) delete store.default
   saveStore(store, path)
   return { message: `Datos de ${id} eliminados.` }
+}
+
+/**
+ * `/account add chatgpt`: sign-in with the browser, so the account spends the
+ * person's ChatGPT plan. `onManualUrl` gets the page when no browser opens.
+ */
+export async function addChatgptAccount(onManualUrl: (url: string) => void, signal?: AbortSignal): Promise<ActionResult> {
+  const { openBrowser } = await import('../../utils/browser.js')
+  const { email } = await signInWithChatgpt({
+    signal,
+    onUrl: url => void openBrowser(url).then(opened => opened || onManualUrl(url)),
+  })
+  return {
+    message: `Sesión de ChatGPT iniciada${email ? ` (${email})` : ''}. Úsala con /account chatgpt, emberh --account chatgpt o en un agente con chatgpt:<modelo>.`,
+  }
+}
+
+/** `/account remove chatgpt`: closes the session at OpenAI and forgets it here. */
+export async function removeChatgptAccount(env = process.env): Promise<ActionResult> {
+  const revoked = await signOutChatgpt(env)
+  removeAccount('chatgpt', env)
+  return {
+    message: revoked
+      ? 'Sesión de ChatGPT cerrada.'
+      : 'Sesión de ChatGPT borrada de este equipo, pero OpenAI no confirmó el cierre: desconecta EmberHarness en los ajustes de ChatGPT.',
+  }
 }
 
 export function currentSummary(): string {

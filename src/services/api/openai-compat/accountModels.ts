@@ -13,6 +13,7 @@ import {
   profileForAccount,
   type AccountStore,
 } from './accounts.js'
+import { chatgptAccessToken } from '../../accounts/chatgptAuth.js'
 import { findProvider, type Catalog, type CatalogModel } from './catalog.js'
 import { loadCatalog } from './catalogStore.js'
 import type { MultimodelProfile } from './profiles.js'
@@ -30,6 +31,7 @@ export type ModelTarget = {
   provider: string
   baseUrl: string
   apiKey?: string
+  auth?: MultimodelProfile['auth']
   /** models.dev provider id, when the provider has one. */
   catalogProvider?: string
 }
@@ -65,7 +67,7 @@ export function clearAccountModelsCache(): void {
 }
 
 export function targetFromProfile(id: string, p: MultimodelProfile): ModelTarget {
-  return { id, provider: p.provider, baseUrl: p.baseUrl, apiKey: p.apiKey, catalogProvider: p.catalogProvider }
+  return { id, provider: p.provider, baseUrl: p.baseUrl, apiKey: p.apiKey, auth: p.auth, catalogProvider: p.catalogProvider }
 }
 
 /** Resolves an account id to a target, or null for the native Claude account. */
@@ -82,7 +84,8 @@ const num = (x: unknown): number | undefined => (typeof x === 'number' && x > 0 
 /**
  * Pure: models out of a `/models` response (OpenAI `data[]`, llama.cpp `models[]`),
  * keeping whatever metadata the server volunteers: Venice (`context_length`,
- * `model_spec`), llama.cpp (`meta.n_ctx`), OpenRouter (`context_length`, `pricing`).
+ * `model_spec`), llama.cpp (`meta.n_ctx`), OpenRouter (`context_length`, `pricing`),
+ * the ChatGPT plan (`slug`, `context_window`; the ones not meant for a picker are left out).
  */
 export function parseServerModels(body: unknown): ServerModel[] {
   const b = body as { data?: unknown; models?: unknown } | null
@@ -94,21 +97,22 @@ export function parseServerModels(body: unknown): ServerModel[] {
       continue
     }
     const r = (x ?? {}) as Record<string, any>
-    const id = r.id ?? r.model ?? r.name
+    const id = r.id ?? r.slug ?? r.model ?? r.name
     if (typeof id !== 'string' || !id) continue
+    if (r.visibility !== undefined && r.visibility !== 'list') continue
     const spec = r.model_spec ?? {}
     const caps = spec.capabilities ?? {}
     const per = (v: unknown) => (typeof v === 'number' ? v : undefined)
     const orPrice = (v: unknown) => (v !== undefined && !isNaN(Number(v)) ? Number(v) * 1_000_000 : undefined)
     const m: ServerModel = {
       id,
-      name: typeof spec.name === 'string' ? spec.name : typeof r.name === 'string' && r.name !== id ? r.name : undefined,
-      contextWindow: num(spec.availableContextTokens) ?? num(r.context_length) ?? num(r.meta?.n_ctx) ?? num(r.top_provider?.context_length),
+      name: typeof spec.name === 'string' ? spec.name : typeof r.name === 'string' && r.name !== id ? r.name : r.display_name,
+      contextWindow: num(spec.availableContextTokens) ?? num(r.context_length) ?? num(r.meta?.n_ctx) ?? num(r.top_provider?.context_length) ?? num(r.context_window),
       maxOutputTokens: num(spec.maxCompletionTokens) ?? num(r.top_provider?.max_completion_tokens),
       costInput: per(spec.pricing?.input?.usd) ?? orPrice(r.pricing?.prompt),
       costOutput: per(spec.pricing?.output?.usd) ?? orPrice(r.pricing?.completion),
-      reasoning: caps.supportsReasoning ?? (Array.isArray(r.capabilities) ? r.capabilities.includes('thinking') : undefined),
-      image: caps.supportsVision ?? (Array.isArray(r.capabilities) ? r.capabilities.includes('vision') : undefined),
+      reasoning: caps.supportsReasoning ?? (Array.isArray(r.capabilities) ? r.capabilities.includes('thinking') : r.supported_reasoning_levels && true),
+      image: caps.supportsVision ?? (Array.isArray(r.capabilities) ? r.capabilities.includes('vision') : r.input_modalities?.includes('image')),
       description: typeof spec.description === 'string' ? spec.description : undefined,
     }
     out.set(id, Object.fromEntries(Object.entries(m).filter(([, v]) => v !== undefined)) as ServerModel)
@@ -165,8 +169,9 @@ export function accountModelsSync(target: ModelTarget, catalog: Catalog = loadCa
 
 async function fetchServerIds(t: ModelTarget, fetchImpl: typeof fetch): Promise<ServerModel[]> {
   const local = isLocalUrl(t.baseUrl)
+  const key = t.auth === 'chatgpt' ? await chatgptAccessToken() : t.apiKey
   const res = await fetchImpl(`${t.baseUrl}/models`, {
-    headers: t.apiKey ? { authorization: `Bearer ${t.apiKey}` } : undefined,
+    headers: key ? { authorization: `Bearer ${key}` } : undefined,
     signal: AbortSignal.timeout(local ? LOCAL_TIMEOUT_MS : REMOTE_TIMEOUT_MS),
   })
   if (!res.ok) throw new Error(`HTTP ${res.status}`)

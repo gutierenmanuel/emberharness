@@ -6,7 +6,9 @@
  * harness (tools, agents, MCP, hooks) runs unchanged on non-Anthropic models.
  */
 
+import { chatgptAccessToken } from '../../accounts/chatgptAuth.js'
 import type { MultimodelProfile } from './profiles.js'
+import { ResponsesError, openChatChunks, parseErrorBody, toResponsesError, toResponsesRequest } from './responses.js'
 import {
   collectMessage,
   encodeSSE,
@@ -21,11 +23,16 @@ import {
 } from './speedStats.js'
 import { resolveModel, translateRequest, type AnthropicRequest } from './translate.js'
 
-function errorResponse(status: number, message: string): Response {
+function errorResponse(status: number, message: string, retry = true): Response {
   return new Response(
     JSON.stringify({ type: 'error', error: { type: 'api_error', message } }),
-    { status, headers: { 'Content-Type': 'application/json' } },
+    { status, headers: { 'Content-Type': 'application/json', ...(retry ? {} : { 'x-should-retry': 'false' }) } },
   )
+}
+
+function planErrorResponse(err: unknown): Response {
+  if (err instanceof ResponsesError) return errorResponse(err.status, err.message, err.retry)
+  return errorResponse(502, err instanceof Error ? err.message : String(err))
 }
 
 async function readBody(init?: RequestInit): Promise<AnthropicRequest> {
@@ -63,7 +70,8 @@ function refusesToolsWithReasoning(status: number, detail: string): boolean {
 export function createOpenAICompatFetch(
   profile: MultimodelProfile,
 ): (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> {
-  const endpoint = `${profile.baseUrl}/chat/completions`
+  const viaPlan = profile.auth === 'chatgpt'
+  const endpoint = `${profile.baseUrl}/${viaPlan ? 'responses' : 'chat/completions'}`
 
   return async (input, init) => {
     const url = input instanceof Request ? input.url : String(input)
@@ -89,15 +97,25 @@ export function createOpenAICompatFetch(
     const effortKey = `${endpoint} ${model}`
     if (chatBody.tools && toolsNeedNoReasoning.has(effortKey)) chatBody.reasoning_effort = 'none'
 
+    let apiKey = profile.apiKey
+    if (viaPlan) {
+      try {
+        apiKey = await chatgptAccessToken()
+      } catch (err) {
+        // Not a 401: the harness would answer it with "run /login", which is the Claude one.
+        return errorResponse(400, err instanceof Error ? err.message : String(err))
+      }
+    }
+
     const send = () =>
       globalThis.fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Accept: 'text/event-stream',
-          ...(profile.apiKey ? { Authorization: `Bearer ${profile.apiKey}` } : {}),
+          ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
         },
-        body: JSON.stringify(chatBody),
+        body: JSON.stringify(viaPlan ? toResponsesRequest(chatBody) : chatBody),
         signal: init?.signal ?? undefined,
       })
 
@@ -120,6 +138,7 @@ export function createOpenAICompatFetch(
       )
     }
 
+    if (viaPlan && !upstream.ok) return planErrorResponse(toResponsesError(parseErrorBody(detail), upstream.status))
     if (!upstream.ok || !upstream.body) {
       return errorResponse(
         upstream.status || 502,
@@ -127,10 +146,19 @@ export function createOpenAICompatFetch(
       )
     }
 
+    let chunks = parseSSE(upstream.body)
+    if (viaPlan) {
+      try {
+        chunks = await openChatChunks(chunks)
+      } catch (err) {
+        return planErrorResponse(err)
+      }
+    }
+
     const messageId = `msg_mm_${Date.now().toString(36)}`
     const trackSpeed = isLocalBaseUrl(profile.baseUrl) && localSpeedEnabled()
     const events = toAnthropicEvents(
-      parseSSE(upstream.body),
+      chunks,
       model,
       messageId,
       trackSpeed

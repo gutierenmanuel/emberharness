@@ -38,6 +38,20 @@
       "defaultModel": "gpt-4.1",
       "maxTokensParam": "max_completion_tokens"
     },
+    "chatgpt": {
+      "label": "ChatGPT (tu plan)",
+      "baseUrl": "https://api.openai.com/v1",
+      "auth": "chatgpt",
+      "keyOptional": true,
+      "defaultModel": "gpt-6.2-sol",
+      "maxTokensParam": "max_completion_tokens",
+      "contextWindow": 272000,
+      "models": {
+        "gpt-6.2-sol": { "contextWindow": 500000 },
+        "gpt-6.1-sol": { "contextWindow": 500000 },
+        "gpt-6.1-terra": { "contextWindow": 500000 }
+      }
+    },
     "openrouter": {
       "label": "OpenRouter",
       "baseUrl": "https://openrouter.ai/api/v1",
