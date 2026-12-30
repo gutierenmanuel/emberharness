@@ -46,7 +46,8 @@ comando `emberh` en `~/.local/bin`. Si esa carpeta no está en el `PATH`, el scr
 
 Primeros pasos: arranca `emberh` y entra con tu cuenta de Claude con `/login`, o añade otra cuenta
 con `/account add <proveedor>` (proveedores del catálogo de models.dev, `/account catalog` los lista)
-o `/account add <id> <baseUrl> [modelo]` para un servidor propio compatible con OpenAI.
+o `/account add <id> <baseUrl> [modelo]` para un servidor propio compatible con OpenAI. Si pagas ChatGPT,
+`/account add chatgpt` entra con tu cuenta y gasta la cuota de tu plan, sin clave de API.
 
 ## Uso
 

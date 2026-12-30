@@ -19,6 +19,7 @@ import {
   setLoginTargetAccount,
 } from '../../services/accounts/anthropicAccounts.js'
 import { Login } from '../login/login.js'
+import { ChatgptLogin } from './ChatgptLogin.js'
 import { ManagedSettingsSecurityDialog } from '../../components/ManagedSettingsSecurityDialog/ManagedSettingsSecurityDialog.js'
 import {
   claudeIdentity,
@@ -33,6 +34,7 @@ import {
   catalogLines,
   activeAccountId,
   addAccount,
+  addChatgptAccount,
   buildPickerSections,
   setDefaultAccount,
   startupSummary,
@@ -40,6 +42,7 @@ import {
   type PickerEntry,
   formatAccountLine,
   removeAccount,
+  removeChatgptAccount,
   setKey,
   switchAccountWithHooks,
   type ActionResult,
@@ -55,6 +58,7 @@ const HELP = [
   '/account add <proveedor> [id] [modelo] cuenta de un proveedor del catálogo (sin URL)',
   '/account catalog [texto]      proveedores del catálogo models.dev con su nº de modelos',
   '/account remove <id>          borrar los datos guardados de una cuenta',
+  '/account add chatgpt          entrar con tu plan de ChatGPT (abre el navegador; sin clave de API)',
   '/account add claude <id>      cuenta Claude (OAuth) más: abre el login y la guarda en accounts/<id>/',
   '/account import <dir> --as <id>   copiar el login Claude de otro directorio (p. ej. ~/.fnharness-work)',
   '/account doctor [--fix]       permisos de credenciales (0600) y carpetas de cuenta (0700)',
@@ -89,7 +93,7 @@ function entryOption(e: PickerEntry, active: string) {
     return {
       value: `p:${e.id}`,
       label: `  ${e.id.padEnd(22)} + integrada`,
-      description: `${e.label} — falta clave${e.keyEnv ? ` (${e.keyEnv})` : ''}`,
+      description: e.id === 'chatgpt' ? `${e.label} — entra con el navegador, sin clave` : `${e.label} — falta clave${e.keyEnv ? ` (${e.keyEnv})` : ''}`,
     }
   }
   return {
@@ -101,8 +105,8 @@ function entryOption(e: PickerEntry, active: string) {
 
 function AccountPicker(props: PickerProps): React.ReactNode {
   const { active, accounts, catalog, stored, onSwitch, onAdd, onAddCustom, onRemove, removable, onSaveKey, onCancel } = props
-  // 'remove' lists the accounts that can be deleted; 'custom' asks `id url [modelo]`.
-  const [mode, setMode] = React.useState<'main' | 'remove' | 'custom'>('main')
+  // 'remove' lists the accounts that can be deleted; 'custom' asks `id url [modelo]`; 'chatgpt' signs in.
+  const [mode, setMode] = React.useState<'main' | 'remove' | 'custom' | 'chatgpt'>('main')
   const [customValue, setCustomValue] = React.useState('')
   const [customCursor, setCustomCursor] = React.useState(0)
   const [query, setQuery] = React.useState('')
@@ -147,6 +151,8 @@ function AccountPicker(props: PickerProps): React.ReactNode {
       </Dialog>
     )
   }
+
+  if (mode === 'chatgpt') return <ChatgptLogin onDone={onCancel} />
 
   if (mode === 'custom') {
     return (
@@ -207,6 +213,7 @@ function AccountPicker(props: PickerProps): React.ReactNode {
     if (value === 'm:custom') return setMode('custom')
     if (value === 'm:remove') return setMode('remove')
     if (value.startsWith('a:')) return onSwitch(id)
+    if (value === 'p:chatgpt') return setMode('chatgpt')
     if (value.startsWith('p:')) {
       setKeyValue('')
       setKeyCursor(0)
@@ -348,7 +355,12 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
   }
   if (cmd === 'default' && rest.length >= 1) return apply(() => setDefaultAccount(rest[0]!, rest[1]))
   if (cmd === 'key' && rest.length >= 2) return apply(() => setKey(rest[0]!, rest[1]!))
+  if (cmd === 'add' && rest[0] === 'chatgpt') {
+    if (getIsNonInteractiveSession()) return apply(() => addChatgptAccount(url => process.stderr.write(`Abre esta página: ${url}\n`)))
+    return <ChatgptLogin onDone={message => onDone(withMigration(message), { display: 'system' })} />
+  }
   if (cmd === 'add' && rest.length >= 1) return apply(() => addAccount(rest[0]!, rest[1], rest[2]))
+  if (cmd === 'remove' && rest[0] === 'chatgpt') return apply(() => removeChatgptAccount())
   if (cmd === 'remove' && rest.length >= 1) return apply(() => removeAccount(rest[0]!))
   if (cmd) return apply(() => switchAccountWithHooks(cmd, rest[0]))
 
@@ -382,7 +394,7 @@ export const call: LocalJSXCommandCall = async (onDone, context, args) => {
         }
       }}
       removable={Object.keys(stored).filter(id => id !== active)}
-      onRemove={id => void apply(() => removeAccount(id))}
+      onRemove={id => void apply(() => (id === 'chatgpt' ? removeChatgptAccount() : removeAccount(id)))}
       onAddCustom={spec => {
         const [id, url, model] = spec.split(/\s+/)
         void apply(() => {

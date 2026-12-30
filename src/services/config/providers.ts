@@ -45,6 +45,8 @@ export type ProviderPreset = {
   keyRef?: string
   /** Whether the backend works without any key (local servers). */
   keyOptional: boolean
+  /** Signs in instead of using a key: `chatgpt` spends the person's ChatGPT plan, over the Responses API. */
+  auth?: 'chatgpt'
   defaultModel: string
   /** OpenAI proper rejects `max_tokens` on newer models. */
   maxTokensParam: 'max_tokens' | 'max_completion_tokens'
@@ -94,6 +96,7 @@ export function overlayPreset(base: ProviderPreset | undefined, id: string, raw:
     extraKeyEnvs,
     keyRef: str(raw.keyRef) ?? base?.keyRef,
     keyOptional: typeof raw.keyOptional === 'boolean' ? raw.keyOptional : base?.keyOptional ?? false,
+    auth: raw.auth === 'chatgpt' ? 'chatgpt' : base?.auth,
     defaultModel: str(raw.defaultModel) ?? base?.defaultModel ?? 'default',
     maxTokensParam:
       raw.maxTokensParam === 'max_completion_tokens' || raw.maxTokensParam === 'max_tokens'

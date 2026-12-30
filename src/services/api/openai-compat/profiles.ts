@@ -20,6 +20,7 @@ import { AsyncLocalStorage } from 'async_hooks'
 import { statSync } from 'fs'
 import { catalogIdFor, findProvider, modelLimits, type Catalog } from './catalog.js'
 import { loadCatalog } from './catalogStore.js'
+import { NO_SESSION, hasChatgptSession } from '../../accounts/chatgptAuth.js'
 import { configFilePath } from '../../config/hotJson.js'
 import { getProviderPresets, providerModelOverride, type ProviderPreset } from '../../config/providers.js'
 import { isLocalBaseUrl } from './speedStats.js'
@@ -40,6 +41,8 @@ export type MultimodelProfile = {
   label: string
   baseUrl: string
   apiKey: string | undefined
+  /** See ProviderPreset.auth. */
+  auth?: 'chatgpt'
   model: string
   smallModel: string
   maxTokensParam: 'max_tokens' | 'max_completion_tokens'
@@ -70,7 +73,8 @@ export function resolveProfile(env: Env, catalog?: Catalog): MultimodelProfile |
     )
   }
 
-  const baseUrl = (env.CLAUDE_MULTIMODEL_BASE_URL || preset.baseUrl).replace(
+  // The session of the plan only ever travels to OpenAI, whatever --base-url says.
+  const baseUrl = ((!preset.auth && env.CLAUDE_MULTIMODEL_BASE_URL) || preset.baseUrl).replace(
     /\/+$/,
     '',
   )
@@ -91,19 +95,23 @@ export function resolveProfile(env: Env, catalog?: Catalog): MultimodelProfile |
     )
   }
 
+  if (preset.auth === 'chatgpt' && !hasChatgptSession(env)) throw new MultimodelConfigError(NO_SESSION)
+
   const model = env.CLAUDE_MULTIMODEL_MODEL || preset.defaultModel
   return {
     provider,
     label: preset.label,
     baseUrl,
     apiKey,
+    auth: preset.auth,
     model,
     smallModel: env.CLAUDE_MULTIMODEL_SMALL_MODEL || model,
     maxTokensParam: preset.maxTokensParam,
     contextWindow: preset.contextWindow,
     maxOutputTokens: preset.maxOutputTokens,
-    // Local servers and custom URLs have no catalog entry; hosted ones do.
-    catalogProvider: provider === 'custom' || /\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(baseUrl) ? undefined : catalogIdFor(provider),
+    // Local servers and custom URLs have no catalog entry; hosted ones do. A plan has
+    // its own model list and no price per token, so it does not use the catalog either.
+    catalogProvider: provider === 'custom' || preset.auth || /\/\/(localhost|127\.0\.0\.1|\[::1\])/.test(baseUrl) ? undefined : catalogIdFor(provider),
   }
 }
 
