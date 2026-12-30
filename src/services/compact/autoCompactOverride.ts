@@ -41,17 +41,17 @@ export function parseAutoCompactArg(input: string | undefined): ParsedAutoCompac
 }
 
 /**
- * Pure. The configured threshold can lower the default one but never raise it
- * above the window-derived default (the model could not hold more anyway).
+ * Pure. What the session asked for wins over `familyDefault` (Claude models
+ * have one), and neither can go above the window-derived threshold (the model
+ * could not hold more anyway).
  */
 export function applyThresholdOverride(
-  defaultThreshold: number,
+  windowThreshold: number,
   override: AutoCompactOverride | null,
+  familyDefault?: number,
 ): number {
-  if (override?.kind === 'tokens') {
-    return Math.min(defaultThreshold, override.tokens)
-  }
-  return defaultThreshold
+  const wanted = override?.kind === 'tokens' ? override.tokens : familyDefault
+  return wanted === undefined ? windowThreshold : Math.min(windowThreshold, wanted)
 }
 
 export function describeAutoCompact(

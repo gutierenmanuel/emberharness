@@ -36,6 +36,12 @@ describe('applyThresholdOverride', () => {
     expect(applyThresholdOverride(180000, null)).toBe(180000)
     expect(applyThresholdOverride(180000, { kind: 'off' })).toBe(180000)
   })
+  test('the family default applies until the session asks for something else', () => {
+    expect(applyThresholdOverride(967000, null, 600000)).toBe(600000)
+    expect(applyThresholdOverride(167000, null, 600000)).toBe(167000)
+    expect(applyThresholdOverride(967000, { kind: 'tokens', tokens: 800000 }, 600000)).toBe(800000)
+    expect(applyThresholdOverride(967000, { kind: 'tokens', tokens: 1000000 }, 600000)).toBe(967000)
+  })
 })
 
 describe('override slot', () => {

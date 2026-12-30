@@ -11,10 +11,13 @@ import { isEnvTruthy } from '../../utils/envUtils.js'
 import { hasExactErrorMessage } from '../../utils/errors.js'
 import type { CacheSafeParams } from '../../utils/forkedAgent.js'
 import { logError } from '../../utils/log.js'
+import { getModelIdentity } from '../../utils/model/modelIdentity.js'
 import { tokenCountWithEstimation } from '../../utils/tokens.js'
 import { getFeatureValue_CACHED_MAY_BE_STALE } from '../analytics/growthbook.js'
+import { tryRouteForModel } from '../api/accountRouting.js'
 import { getMaxOutputTokensForModel } from '../api/claude.js'
 import { notifyCompaction } from '../api/promptCacheBreakDetection.js'
+import { getClaudeModels } from '../config/claudeModels.js'
 import { setLastSummarizedMessageId } from '../SessionMemory/sessionMemoryUtils.js'
 import {
   type CompactionResult,
@@ -87,15 +90,27 @@ export function scaledBuffer(
 // in a single session, wasting ~250K API calls/day globally.
 const MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES = 3
 
+/**
+ * Claude models compact at `autoCompactTokens` of claude-models.json (600k)
+ * instead of at the end of their 1M window. Undefined for any other model.
+ */
+function claudeDefaultTokens(model: string): number | undefined {
+  const id = tryRouteForModel(model)?.model ?? model
+  return getModelIdentity(id).family === 'claude'
+    ? getClaudeModels().autoCompactTokens
+    : undefined
+}
+
 export function getAutoCompactThreshold(model: string): number {
   const effectiveContextWindow = getEffectiveContextWindowSize(model)
 
-  // /autocompact <tokens> or --autocompact can lower (never raise) the
-  // window-derived default; the proportional buffers stay as they were.
+  // /autocompact <tokens> or --autocompact replaces the Claude default, up to
+  // what the window allows; the proportional buffers stay as they were.
   const autocompactThreshold = applyThresholdOverride(
     effectiveContextWindow -
       scaledBuffer(AUTOCOMPACT_BUFFER_TOKENS, effectiveContextWindow, 0.1),
     getAutoCompactOverride(),
+    claudeDefaultTokens(model),
   )
 
   // Override for easier testing of autocompact
