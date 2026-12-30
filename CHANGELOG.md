@@ -49,6 +49,7 @@
 
 ### Correcciones
 
+- el texto que llega muy deprisa al prompt (tecleado con `xdotool`, autotecleo) ya no pierde los espacios ni arranca el dictado: cualquier otra tecla entre dos espacios reinicia la cuenta de Espacio mantenido. Antes, a partir del tercer espacio se los tragaba y, con Chati apagado, la sesión abría el micrófono un momento. Mantener Espacio sigue igual
 - los modelos de OpenAI que no admiten herramientas mientras razonan (`gpt-6-luna` en Chat Completions) ya funcionan: ante ese 400 concreto, la petición se repite con `reasoning_effort: "none"` y el proceso lo recuerda para ese modelo. Sin herramientas siguen razonando
 - los comandos Bash llegan al shell tal como se escriben. En los de una línea con comillas simples, `!` se convertía en `\!`: `kill $!` no paraba nada y dejaba el proceso vivo, e `if ! grep` daba `command not found: !`. En las tuberías se perdían `$!` y `$?`. Además, un comando que lee la entrada al principio (`cat; echo x`) ya no se queda colgado hasta el tope de tiempo
 - la memoria que sale bajo un comando Bash ya no es la de emberh: en los comandos cortos aparecía el pico de memoria de la propia sesión (un `true` marcaba 893 MB). En los de menos de 0,1 s ahora no sale memoria, porque no da tiempo a medirla. Las líneas de `bash-metrics` llevan `v: 2`; en las de `v: 1` no hay que usar `memBytes`

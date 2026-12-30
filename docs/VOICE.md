@@ -6,6 +6,7 @@ El dictado por voz (mantener `Espacio` pulsado, push-to-talk) delega por defecto
 
 Al mantener Espacio, fnharness no abre el micrófono ni el WebSocket de voz_lab: avisa a Chati, el servicio de voz local que ya graba todos los micrófonos y elige el mejor, y deja que él transcriba el audio entero de una vez (el streaming por trozos de voz_lab producía huecos, palabras cambiadas y finales basura).
 
+- Espacio cuenta como mantenido con cinco repeticiones seguidas a menos de 120 ms y sin otra tecla en medio: el texto tecleado muy deprisa no arranca el dictado ni pierde espacios.
 - Al empezar la pulsación, `POST http://127.0.0.1:8790/v1/dictado/start` con `{"emberh_pid": <pid de la sesión>}`. Chati contesta `{"ok": true}` o `{"ok": false, "error": "ocupado"}`. El puerto se cambia con `CHATI_PORT`.
 - Al soltar Espacio, `POST /v1/dictado/stop`, que contesta `{"ok": true, "text", "mic", "stt_ms"}` cuando el texto ya está entregado. Chati escribe el texto en el prompt por el socket de dictado externo (`docs/EXTERNAL_DICTATION.md`: `begin`, `update`, `end`), una sola vez. fnharness no lo inserta de nuevo, así que no se duplica; solo espera la respuesta para volver a reposo.
 - Mientras se mantiene Espacio, el indicador de voz del prompt muestra «escuchando»; entre soltar y recibir el `stop`, «procesando».
