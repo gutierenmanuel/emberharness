@@ -74,6 +74,15 @@ describe('mergeClaudeModels', () => {
     expect(() => mergeClaudeModels(base(), [])).toThrow()
   })
 
+  test('autoCompactTokens: 600k de fábrica, el del usuario manda y uno absurdo se ignora', () => {
+    process.env.CLAUDE_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'fnh-cm-'))
+    expect(base().autoCompactTokens).toBe(600_000)
+    expect(mergeClaudeModels(base(), {}).autoCompactTokens).toBe(600_000)
+    expect(mergeClaudeModels(base(), { autoCompactTokens: 400_000 }).autoCompactTokens).toBe(400_000)
+    expect(mergeClaudeModels(base(), { autoCompactTokens: 600 }).autoCompactTokens).toBe(600_000)
+    expect(mergeClaudeModels(base(), { autoCompactTokens: '400k' }).autoCompactTokens).toBe(600_000)
+  })
+
   test('parsePrices exige input y output', () => {
     expect(parsePrices({ input: 1 })).toBeUndefined()
     expect(parsePrices({ input: 2, output: 8 })?.promptCacheWriteTokens).toBe(2.5)

@@ -1,7 +1,8 @@
 /**
  * Claude models as data: the family aliases (`sonnet`, `opus`, `haiku`) and the
- * model each resolves to, the /model picker entries, and per model identity,
- * native context window and prices.
+ * model each resolves to, the /model picker entries, the context size at which
+ * every Claude model auto-compacts, and per model identity, native context
+ * window and prices.
  *
  * Defaults live in `config/defaults/claude-models.json`; the user's
  * `<config dir>/claude-models.json` layers over them and hot-reloads (see
@@ -10,10 +11,11 @@
  * line of the system prompt). To adopt a new model: add it under `models` and
  * point the alias at it. No rebuild, no restart.
  *
- * Imports nothing from the harness so modelIdentity.ts can depend on it.
+ * Imports only dependency-free modules so modelIdentity.ts can depend on it.
  */
 
 import defaultsJson from '../../config/defaults/claude-models.json'
+import { MIN_AUTOCOMPACT_TOKENS } from '../compact/autoCompactOverride.js'
 import { createHotJson, isRecord, num, str } from './hotJson.js'
 
 export type ClaudeTier = 'opus' | 'sonnet' | 'haiku'
@@ -52,6 +54,8 @@ export type PickerEntry = { alias: ClaudeTier; description: string }
 export type ClaudeModelsConfig = {
   aliases: Partial<Record<ClaudeTier, string>>
   picker: PickerEntry[]
+  /** Context tokens at which every Claude model auto-compacts, unless its window fills up earlier. */
+  autoCompactTokens?: number
   models: Record<string, ClaudeModelData>
 }
 
@@ -132,7 +136,10 @@ export function mergeClaudeModels(defaults: ClaudeModelsConfig, user: unknown): 
       if (m) models[id] = m
     }
   }
-  return { aliases, picker, models }
+  const tokens = num(user.autoCompactTokens)
+  const autoCompactTokens =
+    tokens !== undefined && tokens >= MIN_AUTOCOMPACT_TOKENS ? tokens : defaults.autoCompactTokens
+  return { aliases, picker, autoCompactTokens, models }
 }
 
 /** Pure: model data back to the JSON shape `parseModel` reads (so overlays compose). */
@@ -167,6 +174,7 @@ function parseDefaults(): ClaudeModelsConfig {
   return {
     aliases: j.aliases as ClaudeModelsConfig['aliases'],
     picker: j.picker as PickerEntry[],
+    autoCompactTokens: num(j.autoCompactTokens),
     models,
   }
 }

@@ -9,6 +9,7 @@
     { "alias": "opus", "description": "Most capable for complex work" },
     { "alias": "haiku", "description": "Fastest for quick answers" }
   ],
+  "autoCompactTokens": 600000,
   "models": {
     "claude-fable-5-1": {
       "tier": "opus", "version": "5.1 Fable", "apiId": "claude-fable-5-1", "contextWindow": 1000000,

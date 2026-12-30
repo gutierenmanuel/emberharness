@@ -80,7 +80,7 @@ El tipo indica cómo se ejecuta: `local` (texto), `local-jsx` (interfaz Ink) o `
 | `/tasks` | `/bashes` | Lista y gestiona tareas en segundo plano. | local-jsx | Sí |
 | `/diff` | | Muestra cambios sin confirmar y diffs por turno. | local-jsx | Sí |
 | `/add-dir <ruta>` | | Añade un directorio de trabajo. | local-jsx | Sí |
-| `/autocompact [auto\|off\|<tokens>]` | | Umbral de autocompactación de esta sesión: sin argumento muestra el estado; `off` la desactiva; `150k`/`1m` la dispara a ese número de tokens (solo puede bajar el umbral por defecto, mínimo 10k; los márgenes proporcionales de ventanas pequeñas no cambian); `auto` vuelve al valor por defecto. | local | No |
+| `/autocompact [auto\|off\|<tokens>]` | | Umbral de autocompactación de esta sesión: sin argumento muestra el estado; `off` la desactiva; `150k`/`800k` la dispara a ese número de tokens (mínimo 10k y como mucho lo que permite la ventana; los márgenes proporcionales de ventanas pequeñas no cambian); `auto` vuelve al valor por defecto: 600k en los modelos Claude (`autoCompactTokens` en `claude-models.json`) y el final de la ventana en el resto y en los Claude de 200k. | local | No |
 | `/cd <ruta>` | | Mueve la sesión a otro directorio conservando la conversación (cwd, raíz de proyecto, ajustes, hooks y `CLAUDE.md` se recalculan). Solo entra en directorios ya confiados. | local | No |
 
 ### 2.2 Modelo y razonamiento

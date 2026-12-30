@@ -56,12 +56,15 @@ function checkNearCapacity(
   data: ContextData,
   suggestions: ContextSuggestion[],
 ): void {
-  if (data.percentage >= NEAR_CAPACITY_PERCENT) {
+  // With auto-compact on, the limit is its threshold and not the window: a
+  // Claude model with a 1M window compacts at 600k.
+  const limit = data.autoCompactThreshold ?? data.rawMaxTokens
+  if (data.totalTokens >= limit * (NEAR_CAPACITY_PERCENT / 100)) {
     suggestions.push({
       severity: 'warning',
       title: `Context is ${data.percentage}% full`,
       detail: data.isAutoCompactEnabled
-        ? 'Autocompact will trigger soon, which discards older messages. Use /compact now to control what gets kept.'
+        ? `Autocompact will trigger at ${formatTokens(limit)} tokens, which discards older messages. Use /compact now to control what gets kept.`
         : 'Autocompact is disabled. Use /compact to free space, or enable autocompact in /config.',
     })
   }

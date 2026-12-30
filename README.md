@@ -93,7 +93,7 @@ inválido se mantiene la última configuración buena.
 |---|---|
 | `accounts.json` | Cuentas (`model`, `smallModel`, `baseUrl`, `apiKeyRef`, `contextProfile`), la activa y la predeterminada |
 | `providers.json` | Presets de proveedor (URL, variable de la clave, modelo por defecto, ventana) y, por modelo, ventana, tope de salida y tarifa |
-| `claude-models.json` | Alias `sonnet`/`opus`/`haiku`, filas de `/model` y, por modelo, ventana, corte de conocimiento y tarifa |
+| `claude-models.json` | Alias `sonnet`/`opus`/`haiku`, filas de `/model`, tokens de contexto a los que compactan solos los modelos Claude (`autoCompactTokens`, 600000) y, por modelo, ventana, corte de conocimiento y tarifa |
 
 Adoptar un modelo nuevo es una edición, por ejemplo en `claude-models.json`:
 
