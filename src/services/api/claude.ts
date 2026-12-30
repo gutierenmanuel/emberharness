@@ -200,6 +200,7 @@ import {
   isToolSearchEnabled,
 } from 'src/utils/toolSearch.js'
 import { API_MAX_MEDIA_PER_REQUEST } from '../../constants/apiLimits.js'
+import { fitImagesToApiLimits } from '../../utils/fitImages.js'
 import { ADVISOR_BETA_HEADER } from '../../constants/betas.js'
 import {
   formatDeferredToolLine,
@@ -1363,6 +1364,10 @@ async function* queryModel(
     messagesForAPI,
     API_MAX_MEDIA_PER_REQUEST,
   )
+
+  // EmberHarness: one image above the limits makes the API reject this request
+  // and every later one, so none leaves the process at full size.
+  messagesForAPI = await fitImagesToApiLimits(messagesForAPI)
 
   // EmberHarness: with no tools at all (context profile tools:none) the API
   // rejects tool_use/tool_result blocks left in the history; send them as text.

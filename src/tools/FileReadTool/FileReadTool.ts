@@ -41,9 +41,10 @@ import { logFileOperation } from '../../utils/fileOperationAnalytics.js'
 import { formatFileSize } from '../../utils/format.js'
 import { getFsImplementation } from '../../utils/fsOperations.js'
 import {
-  compressImageBufferWithTokenLimit,
   createImageMetadataText,
   detectImageFormatFromBuffer,
+  encodeAsJpeg,
+  hasTransparency,
   type ImageDimensions,
   ImageResizeError,
   maybeResizeAndDownsampleImageBuffer,
@@ -1086,9 +1087,9 @@ async function callInner(
 }
 
 /**
- * Reads an image file and applies token-based compression if needed.
+ * Reads an image file and makes it lighter if needed.
  * Reads the file ONCE, then applies standard resize. If the result exceeds
- * the token limit, applies aggressive compression from the same buffer.
+ * the token limit, re-encodes it as JPEG at the same resolution.
  *
  * @param filePath - Path to the image file
  * @param maxTokens - Maximum token budget for the image
@@ -1133,49 +1134,31 @@ export async function readImageWithTokenBudget(
     result = createImageResponse(imageBuffer, detectedFormat, originalSize)
   }
 
-  // Check if it fits in token budget
+  // EmberHarness: over budget, take the weight off the encoding and keep the
+  // resolution. The model pays for pixels, not bytes, and agents judge renders
+  // and sprites from these reads; upstream cut them to as little as a quarter.
   const estimatedTokens = Math.ceil(result.file.base64.length * 0.125)
-  if (estimatedTokens > maxTokens) {
-    // Aggressive compression from the SAME buffer (no re-read)
+  const { dimensions } = result.file
+  if (
+    estimatedTokens > maxTokens &&
+    dimensions?.displayWidth &&
+    dimensions.displayHeight &&
+    !hasTransparency(imageBuffer)
+  ) {
     try {
-      const compressed = await compressImageBufferWithTokenLimit(
-        imageBuffer,
-        maxTokens,
-        detectedMediaType,
+      const jpeg = createImageResponse(
+        await encodeAsJpeg(
+          imageBuffer,
+          dimensions.displayWidth,
+          dimensions.displayHeight,
+        ),
+        'jpeg',
+        originalSize,
+        dimensions,
       )
-      return {
-        type: 'image',
-        file: {
-          base64: compressed.base64,
-          type: compressed.mediaType,
-          originalSize,
-        },
-      }
+      if (jpeg.file.base64.length < result.file.base64.length) return jpeg
     } catch (e) {
       logError(e)
-      // Fallback: heavily compressed version from the SAME buffer
-      try {
-        const sharpModule = await import('sharp')
-        const sharp =
-          (
-            sharpModule as {
-              default?: typeof sharpModule
-            } & typeof sharpModule
-          ).default || sharpModule
-
-        const fallbackBuffer = await sharp(imageBuffer)
-          .resize(400, 400, {
-            fit: 'inside',
-            withoutEnlargement: true,
-          })
-          .jpeg({ quality: 20 })
-          .toBuffer()
-
-        return createImageResponse(fallbackBuffer, 'jpeg', originalSize)
-      } catch (error) {
-        logError(error)
-        return createImageResponse(imageBuffer, detectedFormat, originalSize)
-      }
     }
   }
 
