@@ -42,6 +42,24 @@ async function readBody(init?: RequestInit): Promise<AnthropicRequest> {
   }
 }
 
+/**
+ * Endpoint + model pairs that refuse function tools while reasoning is on
+ * (gpt-6-luna on Chat Completions). Learned from the backend's own 400, so the
+ * later requests of this process go out right the first time.
+ */
+const toolsNeedNoReasoning = new Set<string>()
+
+/** Pure: is this error the "function tools conflict with 'reasoning_effort'" one? */
+function refusesToolsWithReasoning(status: number, detail: string): boolean {
+  if (status !== 400) return false
+  try {
+    const error = JSON.parse(detail).error
+    return error?.param === 'reasoning_effort' && /tools/i.test(error.message ?? '')
+  } catch {
+    return false
+  }
+}
+
 export function createOpenAICompatFetch(
   profile: MultimodelProfile,
 ): (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> {
@@ -68,10 +86,11 @@ export function createOpenAICompatFetch(
     })
     const model = resolveModel(body.model, profile.model)
 
-    const requestSentAt = Date.now()
-    let upstream: Response
-    try {
-      upstream = await globalThis.fetch(endpoint, {
+    const effortKey = `${endpoint} ${model}`
+    if (chatBody.tools && toolsNeedNoReasoning.has(effortKey)) chatBody.reasoning_effort = 'none'
+
+    const send = () =>
+      globalThis.fetch(endpoint, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -81,6 +100,19 @@ export function createOpenAICompatFetch(
         body: JSON.stringify(chatBody),
         signal: init?.signal ?? undefined,
       })
+
+    const requestSentAt = Date.now()
+    let upstream: Response
+    let detail = ''
+    try {
+      upstream = await send()
+      if (!upstream.ok) detail = await upstream.text().catch(() => '')
+      if (chatBody.tools && !chatBody.reasoning_effort && refusesToolsWithReasoning(upstream.status, detail)) {
+        toolsNeedNoReasoning.add(effortKey)
+        chatBody.reasoning_effort = 'none'
+        upstream = await send()
+        if (!upstream.ok) detail = await upstream.text().catch(() => '')
+      }
     } catch (err) {
       return errorResponse(
         503,
@@ -89,7 +121,6 @@ export function createOpenAICompatFetch(
     }
 
     if (!upstream.ok || !upstream.body) {
-      const detail = await upstream.text().catch(() => '')
       return errorResponse(
         upstream.status || 502,
         `${profile.label} error (${upstream.status}): ${detail.slice(0, 2000)}`,

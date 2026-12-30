@@ -142,4 +142,53 @@ describe('createOpenAICompatFetch (against a fake backend)', () => {
       server.stop(true)
     }
   })
+
+  test('turns reasoning off when the model refuses function tools with it, and remembers', async () => {
+    const seen: any[] = []
+    const server = Bun.serve({
+      port: 0,
+      async fetch(req) {
+        const body: any = await req.json()
+        seen.push(body)
+        if (body.model === 'other') {
+          return Response.json({ error: { message: 'bad tools', param: 'tools' } }, { status: 400 })
+        }
+        if (body.tools && body.reasoning_effort !== 'none') {
+          return Response.json(
+            { error: { message: "On this model, function tools conflict with the default 'reasoning_effort' in Chat Completions.", param: 'reasoning_effort' } },
+            { status: 400 },
+          )
+        }
+        const chunk = { choices: [{ delta: { content: 'pong' }, finish_reason: 'stop' }] }
+        return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { 'Content-Type': 'text/event-stream' } })
+      },
+    })
+    try {
+      const f = createOpenAICompatFetch({
+        provider: 'openai', label: 'fake', baseUrl: `http://localhost:${server.port}/v1`,
+        apiKey: 'k', model: 'luna', smallModel: 'luna', maxTokensParam: 'max_completion_tokens',
+      })
+      const ask = (extra: object) =>
+        f('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          body: JSON.stringify({ model: 'claude-x', messages: [{ role: 'user', content: 'ping' }], ...extra }),
+        })
+      const tools = [{ name: 'Bash' }]
+      const efforts = () => seen.splice(0).map(b => b.reasoning_effort)
+
+      expect((await (await ask({ tools })).json()).content[0].text).toBe('pong')
+      expect(efforts()).toEqual([undefined, 'none'])
+      // Remembered for the model: a single request, right the first time.
+      expect((await ask({ tools })).status).toBe(200)
+      expect(efforts()).toEqual(['none'])
+      // Without tools the model keeps reasoning.
+      expect((await ask({})).status).toBe(200)
+      expect(efforts()).toEqual([undefined])
+      // Any other 400 reaches the caller without a retry.
+      expect((await ask({ tools, model: 'other' })).status).toBe(400)
+      expect(efforts()).toEqual([undefined])
+    } finally {
+      server.stop(true)
+    }
+  })
 })
