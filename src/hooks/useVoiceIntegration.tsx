@@ -376,8 +376,9 @@ export function useVoiceIntegration({
  * WARMUP_THRESHOLD presses flow into the input so a single press types
  * normally. Past that, rapid presses are swallowed; on activation the
  * flow-through chars are stripped. Binding "v" doesn't make "v"
- * untypable — normal typing (>120ms between keystrokes) flows through;
- * only rapid auto-repeat from a held key triggers activation.
+ * untypable — normal typing (>120ms between keystrokes, or any other key
+ * in between) flows through; only rapid auto-repeat from a held key
+ * triggers activation.
  *
  * Known broken: modifier+space (NUL → parsed as ctrl+backtick), chords
  * (discrete sequences, no hold). Validation warns on these.
@@ -501,15 +502,21 @@ export function useVoiceKeybindingHandler({
     // matchesKeyboardEvent (one event per repeat, no batching).
     let repeatCount: number;
     if (bareChar !== null) {
-      if (e.ctrl || e.meta || e.shift) return;
       // When bound to space, also accept U+3000 (full-width space) —
       // CJK IMEs emit it for the same physical key.
       const normalized = bareChar === ' ' ? normalizeFullWidthSpace(e.key) : e.key;
       // Fast-path: normal typing (any char that isn't the bound one)
       // bails here without allocating. The repeat() check only matters
       // for batched auto-repeat (input.length > 1) which is rare.
-      if (normalized[0] !== bareChar) return;
-      if (normalized.length > 1 && normalized !== bareChar.repeat(normalized.length)) return;
+      if (e.ctrl || e.meta || e.shift || normalized[0] !== bareChar || normalized.length > 1 && normalized !== bareChar.repeat(normalized.length)) {
+        // Otra tecla entre medias: no es la tecla mantenida, es texto que llega
+        // muy deprisa (xdotool, autotecleo). Sin reiniciar la cuenta, los
+        // espacios entre palabras sumaban como una pulsación mantenida: se
+        // perdían y arrancaba el dictado.
+        rapidCountRef.current = 0;
+        charsInInputRef.current = 0;
+        return;
+      }
       repeatCount = normalized.length;
     } else {
       if (!matchesKeyboardEvent(e, voiceKeystroke)) return;
