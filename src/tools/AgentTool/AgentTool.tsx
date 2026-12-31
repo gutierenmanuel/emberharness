@@ -37,9 +37,11 @@ import { sleep } from '../../utils/sleep.js';
 import { buildEffectiveSystemPrompt } from '../../utils/systemPrompt.js';
 import { asSystemPrompt } from '../../utils/systemPromptType.js';
 import { getTaskOutputPath } from '../../utils/task/diskOutput.js';
+import { getAgentTaskListId, isTodoV2Enabled } from '../../utils/tasks.js';
 import { getParentSessionId, isTeammate } from '../../utils/teammate.js';
 import { isInProcessTeammate } from '../../utils/teammateContext.js';
 import { teleportToRemote } from '../../utils/teleport.js';
+import { handOffTodos } from '../../utils/todoHandoff.js';
 import { getAssistantMessageContentLength } from '../../utils/tokens.js';
 import { createAgentId } from '../../utils/uuid.js';
 import { createAgentWorktree, hasWorktreeChanges, removeAgentWorktree } from '../../utils/worktree.js';
@@ -87,7 +89,8 @@ const baseInputSchema = lazySchema(() => z.object({
   prompt: z.string().describe('The task for the agent to perform'),
   subagent_type: z.string().optional().describe('The type of specialized agent to use for this task'),
   model: z.string().describe("Required: the account and model that run this agent, as 'cuenta:modelo' (e.g. 'claude:haiku', 'claude:opus', 'qwen36:qwen36-35b-heretic-q4km'; see the accounts in the tool description). A bare alias like 'sonnet' is rejected. Takes precedence over the agent definition's model frontmatter."),
-  run_in_background: z.boolean().optional().describe('Agents run in the background by default and you are notified when they complete. Set to false only when you cannot continue without the result.')
+  run_in_background: z.boolean().optional().describe('Agents run in the background by default and you are notified when they complete. Set to false only when you cannot continue without the result.'),
+  todos: z.array(z.string()).optional().describe("The steps of the job as short titles, in order and in the user's language. They become the agent's own task list: it ticks them off and the user sees one square per step fill up beside the agent.")
 }));
 
 // Full schema combining base + multi-agent params + isolation
@@ -245,6 +248,7 @@ export const AgentTool = buildTool({
     description,
     model: modelParam,
     run_in_background,
+    todos,
     name,
     team_name,
     mode: spawnMode,
@@ -620,6 +624,15 @@ export const AgentTool = buildTool({
     if (isForkPath && worktreeInfo) {
       promptMessages.push(createUserMessage({
         content: buildWorktreeNotice(getCwd(), worktreeInfo.worktreePath)
+      }));
+    }
+
+    // Loaded before the agent starts, so its first turn already has the list.
+    if (todos && todos.length > 0) {
+      const hasPanelRow = isTodoV2Enabled() && !isBackgroundTasksDisabled;
+      promptMessages.push(createUserMessage({
+        content: await handOffTodos(hasPanelRow ? getAgentTaskListId(earlyAgentId) : undefined, todos),
+        isMeta: true
       }));
     }
     const runAgentParams: Parameters<typeof runAgent>[0] = {

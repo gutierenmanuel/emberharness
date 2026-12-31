@@ -8,6 +8,7 @@ import { lazySchema } from '../../utils/lazySchema.js'
 import {
   createTask,
   deleteTask,
+  getContextTaskListId,
   getTaskListId,
   isTodoV2Enabled,
 } from '../../utils/tasks.js'
@@ -78,7 +79,8 @@ export const TaskCreateTool = buildTool({
     return null
   },
   async call({ subject, description, activeForm, metadata }, context) {
-    const taskId = await createTask(getTaskListId(), {
+    const taskListId = getContextTaskListId(context)
+    const taskId = await createTask(taskListId, {
       subject,
       description,
       activeForm,
@@ -108,15 +110,17 @@ export const TaskCreateTool = buildTool({
     }
 
     if (blockingErrors.length > 0) {
-      await deleteTask(getTaskListId(), taskId)
+      await deleteTask(taskListId, taskId)
       throw new Error(blockingErrors.join('\n'))
     }
 
-    // Auto-expand task list when creating tasks
-    context.setAppState(prev => {
-      if (prev.expandedView === 'tasks') return prev
-      return { ...prev, expandedView: 'tasks' as const }
-    })
+    // Auto-expand task list when creating tasks (a subagent's own list shows in its panel row)
+    if (taskListId === getTaskListId()) {
+      context.setAppState(prev => {
+        if (prev.expandedView === 'tasks') return prev
+        return { ...prev, expandedView: 'tasks' as const }
+      })
+    }
 
     return {
       data: {

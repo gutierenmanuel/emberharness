@@ -11,6 +11,7 @@
 //   user text containing "<event>"                   -> plain text acknowledging the event
 //   user text containing "AGENT_DEMO"                -> two Agent calls (run_in_background) whose sub-agents answer after MOCK_SUB_DELAY_MS (12 s)
 //   user text containing "AGENT_PAR"                 -> two Explore agents in a single response (grouped launch message)
+//   user text containing "TODOS_DEMO"                -> one agent launched with three `todos`, which it ticks one by one (MOCK_TODO_STEP_MS between turns, 1 s)
 //   user text containing "FORK_DEMO" / "SUBTASK_DEMO" (via /fork, /subtask) -> one Agent call (fork / general-purpose, background); the sub-agent answers "fork child done" / "subtask child done"
 //   user text containing "PREGUNTA"                  -> AskUserQuestion (header Tienda, options Mercadona / Dia); its tool result is echoed as "MOCK recibio: ..."
 //   user text containing "ECO:"                      -> plain text "MOCK eco: <text after ECO:>"
@@ -50,6 +51,15 @@ function plan(messages: Msg[]): Plan {
   }
   if (last?.role === 'user' && t.includes('The user ran /subtask') && t.includes('SUBTASK_DEMO')) {
     return { tool: { name: 'Agent', args: { description: 'subtask demo', prompt: 'SUBTASK_SUB work', subagent_type: 'general-purpose', run_in_background: true, model: MOCK_AGENT_MODEL } } }
+  }
+  if (userText.includes('TODOS_SUB')) {
+    // One turn per change: 1 in_progress, 1 completed, 2 in_progress...
+    const step = messages.filter(m => m.role === 'tool').length
+    if (step >= 6) return { text: 'todos done' }
+    return { tool: { name: 'TaskUpdate', args: { taskId: String(Math.floor(step / 2) + 1), status: step % 2 === 0 ? 'in_progress' : 'completed' } } }
+  }
+  if (last?.role === 'user' && t.includes('TODOS_DEMO')) {
+    return { tool: { name: 'Agent', args: { description: 'tick todos', prompt: 'TODOS_SUB work', subagent_type: 'general-purpose', todos: ['Leer', 'Cambiar', 'Probar'], model: MOCK_AGENT_MODEL } } }
   }
   if (userText.includes('AGENT_SUB') && !userText.includes('AGENT_DEMO')) {
     // The delay in fetch() keeps the sub-agent alive long enough to see it in the panel.
@@ -167,6 +177,7 @@ Bun.serve({
     const joined = body.messages.filter(m => m.role === 'user').map(textOf).join('\n')
     const isChild = joined.includes('<fork-boilerplate>') || p.text === 'subtask child done'
     if ((joined.includes('AGENT_SUB') && !joined.includes('AGENT_DEMO')) || isChild) await Bun.sleep(Number(process.env.MOCK_SUB_DELAY_MS ?? 12000))
+    if (joined.includes('TODOS_SUB')) await Bun.sleep(Number(process.env.MOCK_TODO_STEP_MS ?? 1000))
     const base = { id: 'chatcmpl-mock', object: 'chat.completion.chunk', created: 0, model: 'mock-model' }
     if (body.stream === false) {
       return Response.json({

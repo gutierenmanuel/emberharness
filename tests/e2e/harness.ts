@@ -116,7 +116,7 @@ export function fakeEnv(baseUrl: string, configDir: string, extra: Record<string
 
 export function stripAnsi(text: string): string {
   return text
-    .replace(/\x1b\][^\x07]*\x07/g, '')
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
     .replace(/\x1b\[(\d*)C/g, (_m, n) => ' '.repeat(Number(n || 1)))
     .replace(/\x1b\[[0-9;?<>=]*[a-zA-Z~]/g, '')
     .replace(/\x1b[()][0-9A-Za-z]/g, '')

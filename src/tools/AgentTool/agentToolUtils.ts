@@ -57,6 +57,9 @@ import { emitTaskProgress as emitTaskProgressEvent } from '../../utils/task/sdkP
 import { isInProcessTeammate } from '../../utils/teammateContext.js'
 import { getTokenCountFromUsage } from '../../utils/tokens.js'
 import { EXIT_PLAN_MODE_V2_TOOL_NAME } from '../ExitPlanModeTool/constants.js'
+import { TASK_CREATE_TOOL_NAME } from '../TaskCreateTool/constants.js'
+import { TASK_LIST_TOOL_NAME } from '../TaskListTool/constants.js'
+import { TASK_UPDATE_TOOL_NAME } from '../TaskUpdateTool/constants.js'
 import { AGENT_TOOL_NAME, LEGACY_AGENT_TOOL_NAME } from './constants.js'
 import type { AgentDefinition } from './loadAgentsDir.js'
 export type ResolvedAgentTools = {
@@ -119,6 +122,27 @@ export function filterToolsForAgent({
     }
     return true
   })
+}
+
+const TODO_TOOL_NAMES = new Set([
+  TASK_CREATE_TOOL_NAME,
+  TASK_LIST_TOOL_NAME,
+  TASK_UPDATE_TOOL_NAME,
+])
+
+/**
+ * Adds the tools an agent needs to work through its own task list. TaskUpdate
+ * comes loaded instead of deferred: it is used on every step.
+ */
+export function withTodoTools(tools: Tools, availableTools: Tools): Tools {
+  return [
+    ...tools.filter(t => !TODO_TOOL_NAMES.has(t.name)),
+    ...availableTools
+      .filter(t => TODO_TOOL_NAMES.has(t.name))
+      .map(t =>
+        t.name === TASK_UPDATE_TOOL_NAME ? { ...t, alwaysLoad: true } : t,
+      ),
+  ]
 }
 
 /**
