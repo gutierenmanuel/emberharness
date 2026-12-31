@@ -209,6 +209,26 @@ export function getTaskListId(): string {
   return getTeamName() || leaderTeamName || getSessionId()
 }
 
+/** Own list of a subagent, apart from the session's: its launcher's `todos` plus what it adds. */
+export function getAgentTaskListId(agentId: string): string {
+  return `agent-${agentId}`
+}
+
+/**
+ * List the Task tools work on in a given context. An agent with its own row in
+ * the panel has its own list, shown there; the main thread, teammates and
+ * forked skills or hooks keep using getTaskListId().
+ */
+export function getContextTaskListId(context: {
+  agentId?: string
+  getAppState: () => { tasks: Record<string, { type: string }> }
+}): string {
+  const { agentId } = context
+  return agentId && context.getAppState().tasks[agentId]?.type === 'local_agent'
+    ? getAgentTaskListId(agentId)
+    : getTaskListId()
+}
+
 /**
  * Sanitizes a string for safe use in file paths.
  * Removes path traversal characters and other potentially dangerous characters.
@@ -305,6 +325,29 @@ export async function createTask(
       await release()
     }
   }
+}
+
+/**
+ * Loads the steps a launcher hands to a new agent or session as pending tasks,
+ * in order. Titles without a number get theirs, so people can say "do step 3".
+ */
+export async function createTodos(
+  taskListId: string,
+  steps: readonly string[],
+): Promise<{ id: string; subject: string }[]> {
+  const created: { id: string; subject: string }[] = []
+  for (const [i, step] of steps.entries()) {
+    const subject = /^\s*\d/.test(step) ? step : `${i + 1}. ${step}`
+    const id = await createTask(taskListId, {
+      subject,
+      description: subject,
+      status: 'pending',
+      blocks: [],
+      blockedBy: [],
+    })
+    created.push({ id, subject })
+  }
+  return created
 }
 
 export async function getTask(

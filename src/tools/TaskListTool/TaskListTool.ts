@@ -2,7 +2,7 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import {
-  getTaskListId,
+  getContextTaskListId,
   isTodoV2Enabled,
   listTasks,
   TaskStatusSchema,
@@ -62,8 +62,8 @@ export const TaskListTool = buildTool({
   renderToolUseMessage() {
     return null
   },
-  async call() {
-    const taskListId = getTaskListId()
+  async call(_input, context) {
+    const taskListId = getContextTaskListId(context)
 
     const allTasks = (await listTasks(taskListId)).filter(
       t => !t.metadata?._internal,

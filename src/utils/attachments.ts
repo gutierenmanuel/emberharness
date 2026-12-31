@@ -32,6 +32,7 @@ import type { TodoList } from './todo/types.js'
 import {
   type Task,
   listTasks,
+  getContextTaskListId,
   getTaskListId,
   isTodoV2Enabled,
 } from './tasks.js'
@@ -3475,7 +3476,12 @@ async function getTaskReminderAttachments(
     turnsSinceLastTaskManagement >= TODO_REMINDER_CONFIG.TURNS_SINCE_WRITE &&
     turnsSinceLastReminder >= TODO_REMINDER_CONFIG.TURNS_BETWEEN_REMINDERS
   ) {
-    const tasks = await listTasks(getTaskListId())
+    const taskListId = getContextTaskListId(toolUseContext)
+    const tasks = await listTasks(taskListId)
+    // A subagent that was given no steps is not asked to make a list.
+    if (tasks.length === 0 && taskListId !== getTaskListId()) {
+      return []
+    }
     return [
       {
         type: 'task_reminder',

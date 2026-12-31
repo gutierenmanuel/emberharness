@@ -101,7 +101,7 @@ export function compactAgentDescription(
   listAgents: boolean,
 ): string {
   const parts = [
-    'Launch a subagent that works on its own and returns one final report. It does not see this conversation, so the prompt must be self-contained: goal, relevant paths, constraints and what to report back. Use it for wide searches or independent side tasks; do the work yourself when it takes a couple of tool calls. Pass description (3-5 words), prompt and optionally subagent_type; launch independent agents in the same turn.',
+    'Launch a subagent that works on its own and returns one final report. It does not see this conversation, so the prompt must be self-contained: goal, relevant paths, constraints and what to report back. Use it for wide searches or independent side tasks; do the work yourself when it takes a couple of tool calls. Pass description (3-5 words), prompt and optionally subagent_type and todos (the steps as short titles, when there are 3 or more); launch independent agents in the same turn.',
   ]
   if (listAgents && agents.length > 0) {
     parts.push(

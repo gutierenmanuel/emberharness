@@ -45,6 +45,11 @@ class TasksV2Store {
   #changed = createSignal()
   #subscriberCount = 0
   #started = false
+  #resolveFirstLoad: () => void = () => {}
+  /** Resolves once the list has been read: until then, no tasks does not mean an empty list. */
+  readonly firstLoad = new Promise<void>(resolve => {
+    this.#resolveFirstLoad = resolve
+  })
 
   /**
    * useSyncExternalStore snapshot. Returns the same Task[] reference between
@@ -136,6 +141,7 @@ class TasksV2Store {
     }
 
     this.#notify()
+    this.#resolveFirstLoad()
 
     // Schedule fallback poll only when there are incomplete tasks that
     // need monitoring. When all tasks are completed (or there are none),
@@ -240,10 +246,19 @@ export function useTasksV2WithCollapseEffect(): Task[] | undefined {
   const hidden = tasks === undefined
   useEffect(() => {
     if (!hidden) return
-    setAppState(prev => {
-      if (prev.expandedView !== 'tasks') return prev
-      return { ...prev, expandedView: 'none' as const }
+    let cancelled = false
+    // Wait for the first read, or a session that starts with a list (--todos,
+    // --resume) would have it collapsed before it was ever shown.
+    void getStore().firstLoad.then(() => {
+      if (cancelled || getStore().getSnapshot() !== undefined) return
+      setAppState(prev => {
+        if (prev.expandedView !== 'tasks') return prev
+        return { ...prev, expandedView: 'none' as const }
+      })
     })
+    return () => {
+      cancelled = true
+    }
   }, [hidden, setAppState])
 
   return tasks

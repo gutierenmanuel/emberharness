@@ -11,6 +11,7 @@ import { lazySchema } from '../../utils/lazySchema.js'
 import {
   blockTask,
   deleteTask,
+  getContextTaskListId,
   getTask,
   getTaskListId,
   isTodoV2Enabled,
@@ -134,13 +135,15 @@ export const TaskUpdateTool = buildTool({
     },
     context,
   ) {
-    const taskListId = getTaskListId()
+    const taskListId = getContextTaskListId(context)
 
-    // Auto-expand task list when updating tasks
-    context.setAppState(prev => {
-      if (prev.expandedView === 'tasks') return prev
-      return { ...prev, expandedView: 'tasks' as const }
-    })
+    // Auto-expand task list when updating tasks (a subagent's own list shows in its panel row)
+    if (taskListId === getTaskListId()) {
+      context.setAppState(prev => {
+        if (prev.expandedView === 'tasks') return prev
+        return { ...prev, expandedView: 'tasks' as const }
+      })
+    }
 
     // Check if task exists
     const existingTask = await getTask(taskListId, taskId)

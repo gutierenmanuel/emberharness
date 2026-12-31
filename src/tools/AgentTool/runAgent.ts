@@ -80,9 +80,10 @@ import {
   registerAgent as registerPerfettoAgent,
   unregisterAgent as unregisterPerfettoAgent,
 } from '../../utils/telemetry/perfettoTracing.js'
+import { getAgentTaskListId, listTasks } from '../../utils/tasks.js'
 import type { ContentReplacementState } from '../../utils/toolResultStorage.js'
 import { createAgentId } from '../../utils/uuid.js'
-import { resolveAgentTools } from './agentToolUtils.js'
+import { resolveAgentTools, withTodoTools } from './agentToolUtils.js'
 import { type AgentDefinition, isBuiltInAgent } from './loadAgentsDir.js'
 
 /**
@@ -697,10 +698,19 @@ async function* runAgentInner({
   // Merge agent MCP tools with resolved agent tools, deduplicating by name.
   // resolvedTools is already deduplicated (see resolveAgentTools), so skip
   // the spread + uniqBy overhead when there are no agent-specific MCP tools.
-  const allTools =
+  const mergedTools =
     agentMcpTools.length > 0
       ? uniqBy([...resolvedTools, ...agentMcpTools], 'name')
       : resolvedTools
+
+  // An agent with steps in its own list always gets the tools to tick them
+  // off, whatever its definition or the background allowlist say, also when
+  // resumed. Forks keep the parent's exact tools, which already include them.
+  const hasOwnTodos =
+    !useExactTools && (await listTasks(getAgentTaskListId(agentId))).length > 0
+  const allTools = hasOwnTodos
+    ? withTodoTools(mergedTools, availableTools)
+    : mergedTools
 
   // Build agent-specific options
   const agentOptions: ToolUseContext['options'] = {

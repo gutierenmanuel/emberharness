@@ -2,8 +2,8 @@ import { z } from 'zod/v4'
 import { buildTool, type ToolDef } from '../../Tool.js'
 import { lazySchema } from '../../utils/lazySchema.js'
 import {
+  getContextTaskListId,
   getTask,
-  getTaskListId,
   isTodoV2Enabled,
   TaskStatusSchema,
 } from '../../utils/tasks.js'
@@ -70,8 +70,8 @@ export const TaskGetTool = buildTool({
   renderToolUseMessage() {
     return null
   },
-  async call({ taskId }) {
-    const taskListId = getTaskListId()
+  async call({ taskId }, context) {
+    const taskListId = getContextTaskListId(context)
 
     const task = await getTask(taskListId, taskId)
 
