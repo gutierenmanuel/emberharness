@@ -20,6 +20,7 @@ export type LiveSession = {
   startedAt?: number
   updatedAt?: number
   entrypoint?: string
+  account?: string
   messagingSocketPath?: string
   parentMessagingSocketPath?: string
 }

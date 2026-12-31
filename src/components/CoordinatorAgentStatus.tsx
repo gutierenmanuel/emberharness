@@ -5,12 +5,16 @@ import { c as _c } from "react/compiler-runtime";
  * Renders below the prompt input footer whenever local_agent tasks exist.
  * Visibility is driven by evictAfter: undefined (running/retained) shows
  * always; a timestamp shows until passed. Enter to view/steer, x to dismiss.
+ *
+ * Sessions this one launched are listed below them while they work through a
+ * task list. They are not selectable: each has its own terminal.
  */
 
 import figures from 'figures';
 import * as React from 'react';
 import { BLACK_CIRCLE, PAUSE_ICON, PLAY_ICON } from '../constants/figures.js';
 import { useAgentTaskLists } from '../hooks/useAgentTaskLists.js';
+import { type ChildTerminal, useChildTerminals } from '../hooks/useChildTerminals.js';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
 import { stringWidth } from '../ink/stringWidth.js';
 import { Box, Text, wrapText } from '../ink.js';
@@ -71,12 +75,14 @@ export function CoordinatorTaskPanel(): React.ReactNode {
     return inv;
   }, [agentNameRegistry]);
   const taskLists = useAgentTaskLists(visibleTasks.map(t => t.id));
-  if (visibleTasks.length === 0) {
+  const terminals = useChildTerminals();
+  if (visibleTasks.length === 0 && terminals.length === 0) {
     return null;
   }
   return <Box flexDirection="column" marginTop={1}>
-      <MainLine isSelected={selectedIndex === 0} isViewed={viewingAgentTaskId === undefined} onClick={() => exitTeammateView(setAppState)} />
+      {visibleTasks.length > 0 && <MainLine isSelected={selectedIndex === 0} isViewed={viewingAgentTaskId === undefined} onClick={() => exitTeammateView(setAppState)} />}
       {visibleTasks.map((task, i) => <AgentLine key={task.id} task={task} name={nameByAgentId.get(task.id)} todos={todoProgress(taskLists.get(task.id) ?? [])} isSelected={selectedIndex === i + 1} isViewed={viewingAgentTaskId === task.id} onClick={() => enterTeammateView(task.id, setAppState)} />)}
+      {terminals.map(terminal => <TerminalLine key={terminal.pid} terminal={terminal} />)}
     </Box>;
 }
 
@@ -200,4 +206,28 @@ function AgentLine({
     </Text>;
   if (!onClick) return line;
   return <Box onClick={onClick} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>{line}</Box>;
+}
+function TerminalLine({
+  terminal
+}: {
+  terminal: ChildTerminal;
+}) {
+  const {
+    columns
+  } = useTerminalSize();
+  const parts = layoutAgentRow({
+    label: 'terminal',
+    alias: terminal.alias,
+    model: terminal.account,
+    description: terminal.step,
+    selected: false,
+    viewed: false,
+    running: true,
+    elapsed: formatDuration(Math.max(0, Date.now() - terminal.startedAt)),
+    todos: terminal.todos,
+    columns
+  }, stringWidth, (str, max) => wrapText(str, max, 'truncate-end'));
+  return <Text dimColor>
+      {parts.head}{parts.description}{parts.gap}{parts.todos && <Squares todos={parts.todos} />}{parts.right}
+    </Text>;
 }

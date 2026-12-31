@@ -164,6 +164,7 @@ import { Messages } from '../components/Messages.js';
 import { RUNNING_HINT_INDENT } from '../components/messageTime.js';
 import { TaskListV2 } from '../components/TaskListV2.js';
 import { TeammateViewHeader } from '../components/TeammateViewHeader.js';
+import { useAgentTaskLists } from '../hooks/useAgentTaskLists.js';
 import { useTasksV2WithCollapseEffect } from '../hooks/useTasksV2.js';
 import { maybeMarkProjectOnboardingComplete } from '../projectOnboardingState.js';
 import type { MCPServerConnection } from '../services/mcp/types.js';
@@ -798,6 +799,7 @@ export function REPL({
     enabled: !isRemoteSession
   });
   const tasksV2 = useTasksV2WithCollapseEffect();
+  const viewedTaskLists = useAgentTaskLists(viewingAgentTaskId ? [viewingAgentTaskId] : []);
 
   // Start background plugin installations
 
@@ -4607,6 +4609,8 @@ export function REPL({
   const viewedTask = viewingAgentTaskId ? tasks[viewingAgentTaskId] : undefined;
   const viewedTeammateTask = viewedTask && isInProcessTeammateTask(viewedTask) ? viewedTask : undefined;
   const viewedAgentTask = viewedTeammateTask ?? (viewedTask && isLocalAgentTask(viewedTask) ? viewedTask : undefined);
+  // Looking at a subagent shows its own list, not the session's.
+  const shownTasks = viewedTask && isLocalAgentTask(viewedTask) ? viewedTaskLists.get(viewedTask.id) : tasksV2;
 
   // Bypass useDeferredValue when streaming text is showing so Messages renders
   // the final message in the same frame streaming text clears. Also bypass when
@@ -4714,8 +4718,8 @@ export function REPL({
                 {toolJSX?.isLocalJSXCommand && toolJSX.isImmediate && !toolJsxCentered && <Box flexDirection="column" width="100%">
                       {toolJSX.jsx}
                     </Box>}
-                {!showSpinner && !toolJSX?.isLocalJSXCommand && showExpandedTodos && tasksV2 && tasksV2.length > 0 && <Box width="100%" flexDirection="column">
-                      <TaskListV2 tasks={tasksV2} isStandalone={true} />
+                {!showSpinner && !toolJSX?.isLocalJSXCommand && showExpandedTodos && shownTasks && shownTasks.length > 0 && <Box width="100%" flexDirection="column">
+                      <TaskListV2 tasks={shownTasks} isStandalone={true} />
                     </Box>}
                 {focusedInputDialog === 'sandbox-permission' && <SandboxPermissionRequest key={sandboxPermissionRequestQueue[0]!.hostPattern.host} hostPattern={sandboxPermissionRequestQueue[0]!.hostPattern} onUserResponse={(response: {
             allow: boolean;

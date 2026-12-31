@@ -11,7 +11,7 @@
  *
  * An agent with its own task list shows one square per step before the time:
  *
- *   ◯ general-purpose · claude:haiku · Migrar la BD     ■■◧□□ 2/5  7s · ↓ 16.9k tokens
+ *   ◯ general-purpose · claude:haiku · Migrar la BD     ■ ■ ◧ □ □ 2/5  7s · ↓ 16.9k tokens
  *
  * Bullet: ◯ idle row, ● the row being viewed; ❯ replaces the leading blanks on
  * the selected row. Time and tokens are right aligned.
@@ -65,7 +65,7 @@ export function selectionHint(running: boolean, viewed: boolean): string {
 }
 
 /** Most squares in a row: a longer list is scaled down to this many. */
-const MAX_SQUARES = 10
+const MAX_SQUARES = 8
 
 /** Pure: progress through a task list; undefined when it is empty. */
 export function todoProgress(tasks: readonly { status: string }[]): TodoProgress | undefined {
@@ -76,18 +76,19 @@ export function todoProgress(tasks: readonly { status: string }[]): TodoProgress
 
 /**
  * Pure: one square per step, filled from the left: ■ done, ◧ in progress,
- * □ to do. The shape tells the state without relying on color. In a scaled
- * list the last square only fills when every step is done.
+ * □ to do. The shape tells the state without relying on color, and the space
+ * between them keeps them from reading as a solid bar. In a scaled list the
+ * last square only fills when every step is done.
  */
 export function todoSquares({ done, active, total }: TodoProgress): TodoSquares {
   const cells = Math.min(total, MAX_SQUARES)
   const full = Math.floor((done * cells) / total)
   const half = active === 0 ? 0 : Math.min(cells - full, Math.max(1, Math.round((active * cells) / total)))
   return {
-    done: '■'.repeat(full),
-    active: '◧'.repeat(half),
-    pending: '□'.repeat(cells - full - half),
-    count: ` ${done}/${total}`,
+    done: '■ '.repeat(full),
+    active: '◧ '.repeat(half),
+    pending: '□ '.repeat(cells - full - half),
+    count: `${done}/${total}`,
   }
 }
 

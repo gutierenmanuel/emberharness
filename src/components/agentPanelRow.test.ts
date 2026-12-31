@@ -100,17 +100,17 @@ describe('squares of an agent with its own task list', () => {
   }
 
   test('one per step, filled from the left as they are ticked', () => {
-    expect(draw(0, 0, 3)).toBe('□□□ 0/3')
-    expect(draw(0, 1, 3)).toBe('◧□□ 0/3')
-    expect(draw(2, 1, 5)).toBe('■■◧□□ 2/5')
-    expect(draw(3, 0, 3)).toBe('■■■ 3/3')
+    expect(draw(0, 0, 3)).toBe('□ □ □ 0/3')
+    expect(draw(0, 1, 3)).toBe('◧ □ □ 0/3')
+    expect(draw(2, 1, 5)).toBe('■ ■ ◧ □ □ 2/5')
+    expect(draw(3, 0, 3)).toBe('■ ■ ■ 3/3')
   })
 
   test('a long list is scaled and never looks finished before it is', () => {
-    expect(draw(12, 1, 24)).toBe('■■■■■◧□□□□ 12/24')
-    expect(draw(23, 0, 24)).toBe('■■■■■■■■■□ 23/24')
-    expect(draw(23, 1, 24)).toBe('■■■■■■■■■◧ 23/24')
-    expect(draw(24, 0, 24)).toBe('■■■■■■■■■■ 24/24')
+    expect(draw(12, 1, 24)).toBe('■ ■ ■ ■ ◧ □ □ □ 12/24')
+    expect(draw(23, 0, 24)).toBe('■ ■ ■ ■ ■ ■ ■ □ 23/24')
+    expect(draw(23, 1, 24)).toBe('■ ■ ■ ■ ■ ■ ■ ◧ 23/24')
+    expect(draw(24, 0, 24)).toBe('■ ■ ■ ■ ■ ■ ■ ■ 24/24')
   })
 
   test('progress is counted by status, and no list means no squares', () => {
@@ -124,15 +124,15 @@ describe('squares of an agent with its own task list', () => {
   test('they sit right before the time and the row keeps its width', () => {
     const l = line({ ...base, model: 'claude:haiku', todos })
     expect(l).toContain('◯ Explore · claude:haiku · Count .ts files in src/')
-    expect(l.endsWith('  ■■◧□□ 2/5  7s · ↓ 16.9k tokens')).toBe(true)
+    expect(l.endsWith('  ■ ■ ◧ □ □ 2/5  7s · ↓ 16.9k tokens')).toBe(true)
     expect(w(l)).toBe(118)
   })
 
   test('a narrow terminal drops the count first and then the squares, never overflowing', () => {
     const at = (columns: number) => line({ ...base, model: 'claude:haiku', todos, columns })
-    expect(at(74)).toContain('■■◧□□  7s')
-    expect(at(74)).not.toContain('2/5')
-    expect(at(52)).not.toContain('■')
-    for (const columns of [120, 90, 74, 60, 52]) expect(w(at(columns))).toBeLessThanOrEqual(columns - 2)
+    expect(at(80)).toContain('■ ■ ◧ □ □   7s')
+    expect(at(80)).not.toContain('2/5')
+    expect(at(60)).not.toContain('■')
+    for (const columns of [120, 90, 80, 64, 60, 52]) expect(w(at(columns))).toBeLessThanOrEqual(columns - 2)
   })
 })

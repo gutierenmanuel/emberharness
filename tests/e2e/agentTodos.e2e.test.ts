@@ -67,7 +67,7 @@ describe.skipIf(!hasCli)('todos handed over by the launcher', () => {
       const own = () => Object.entries(lists(configDir)).find(([list]) => list.startsWith('agent-'))?.[1] ?? []
       expect(await until(() => own().length === 3, 15_000)).toBe(true)
       expect(own().map(t => t.subject)).toEqual(['1. Leer', '2. Cambiar', '3. Probar'])
-      await tui.waitFor(/[◧□]□□ 0\/3/)
+      await tui.waitFor(/[◧□] □ □ 0\/3/)
       expect(await until(() => own().every(t => t.status === 'completed'), 20_000)).toBe(true)
       expect(Object.keys(lists(configDir)).filter(list => !list.startsWith('agent-'))).toEqual([])
       const first = requests().find(r => r.all.includes('TODOS_SUB work'))!
@@ -92,6 +92,25 @@ describe.skipIf(!hasCli)('todos handed over by the launcher', () => {
       await tui.stop()
     }
   }, 60_000)
+
+  test('a terminal this session launched is listed with its squares', async () => {
+    const { configDir, cwd } = makeSandbox()
+    const mother = startTui(env(configDir), cwd)
+    try {
+      await mother.waitFor('❯')
+      const sessions = join(configDir, 'sessions')
+      const socket = () => existsSync(sessions) ? readdirSync(sessions).map(f => (JSON.parse(readFileSync(join(sessions, f), 'utf8')) as { messagingSocketPath?: string }).messagingSocketPath).find(Boolean) : undefined
+      expect(await until(() => socket() !== undefined, 15_000)).toBe(true)
+      const child = startTui({ ...env(configDir), CLAUDE_CODE_MESSAGING_SOCKET: socket() }, cwd, 140, `${CLI} --todos '["Mirar","Arreglar"]'`)
+      try {
+        await mother.waitFor(/◯ terminal \([^)]+\).*□ □ 0\/2/, 30_000)
+      } finally {
+        await child.stop()
+      }
+    } finally {
+      await mother.stop()
+    }
+  }, 90_000)
 
   test('a broken --todos stops the launch with the reason', async () => {
     const { configDir, cwd } = makeSandbox()
