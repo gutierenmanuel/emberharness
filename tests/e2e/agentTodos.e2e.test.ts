@@ -67,6 +67,7 @@ describe.skipIf(!hasCli)('todos handed over by the launcher', () => {
       const own = () => Object.entries(lists(configDir)).find(([list]) => list.startsWith('agent-'))?.[1] ?? []
       expect(await until(() => own().length === 3, 15_000)).toBe(true)
       expect(own().map(t => t.subject)).toEqual(['1. Leer', '2. Cambiar', '3. Probar'])
+      await tui.waitFor(/[◧□]□□ 0\/3/)
       expect(await until(() => own().every(t => t.status === 'completed'), 20_000)).toBe(true)
       expect(Object.keys(lists(configDir)).filter(list => !list.startsWith('agent-'))).toEqual([])
       const first = requests().find(r => r.all.includes('TODOS_SUB work'))!

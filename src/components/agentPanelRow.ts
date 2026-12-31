@@ -9,6 +9,10 @@
  * account label is added after the model only when the description keeps
  * enough room.
  *
+ * An agent with its own task list shows one square per step before the time:
+ *
+ *   ◯ general-purpose · claude:haiku · Migrar la BD     ■■◧□□ 2/5  7s · ↓ 16.9k tokens
+ *
  * Bullet: ◯ idle row, ● the row being viewed; ❯ replaces the leading blanks on
  * the selected row. Time and tokens are right aligned.
  */
@@ -34,15 +38,23 @@ export type AgentRowInput = {
   /** True while generating (shows ↓), false for outbound/idle (shows ↑). */
   receiving?: boolean
   queued?: number
+  /** Progress through its own task list, when it has one. */
+  todos?: TodoProgress
   columns: number
   /** Terminal width the panel cannot use on the right (paddings). */
   margin?: number
 }
 
+export type TodoProgress = { done: number; active: number; total: number }
+
+export type TodoSquares = { done: string; active: string; pending: string; count: string }
+
 export type AgentRowParts = {
   head: string
   description: string
   gap: string
+  /** Missing without a task list, or when the terminal is too narrow for it. */
+  todos?: TodoSquares
   right: string
   hint: string
 }
@@ -50,6 +62,33 @@ export type AgentRowParts = {
 export function selectionHint(running: boolean, viewed: boolean): string {
   if (viewed) return ''
   return `Enter to view · x to ${running ? 'stop' : 'clear'}`
+}
+
+/** Most squares in a row: a longer list is scaled down to this many. */
+const MAX_SQUARES = 10
+
+/** Pure: progress through a task list; undefined when it is empty. */
+export function todoProgress(tasks: readonly { status: string }[]): TodoProgress | undefined {
+  if (tasks.length === 0) return undefined
+  const withStatus = (status: string) => tasks.filter(t => t.status === status).length
+  return { done: withStatus('completed'), active: withStatus('in_progress'), total: tasks.length }
+}
+
+/**
+ * Pure: one square per step, filled from the left: ■ done, ◧ in progress,
+ * □ to do. The shape tells the state without relying on color. In a scaled
+ * list the last square only fills when every step is done.
+ */
+export function todoSquares({ done, active, total }: TodoProgress): TodoSquares {
+  const cells = Math.min(total, MAX_SQUARES)
+  const full = Math.floor((done * cells) / total)
+  const half = active === 0 ? 0 : Math.min(cells - full, Math.max(1, Math.round((active * cells) / total)))
+  return {
+    done: '■'.repeat(full),
+    active: '◧'.repeat(half),
+    pending: '□'.repeat(cells - full - half),
+    count: ` ${done}/${total}`,
+  }
 }
 
 /** Description columns the account label never takes away. */
@@ -87,12 +126,20 @@ export function layoutAgentRow(
   const right = `${i.elapsed}${tokenText}${queuedText}`
   const hintPart = hint ? ` · ${hint}` : ''
   const total = Math.max(0, i.columns - (i.margin ?? 2))
-  const roomFor = (h: string) => Math.max(0, total - (width(h) + width(sep) + width(right) + width(hintPart) + 2))
   let head = `${prefix}${bullet} ${i.label}${alias}${where}`
+  const todosWidth = (t: TodoSquares | undefined) =>
+    t ? width(t.done + t.active + t.pending + t.count) + 2 : 0
+  const free = (h: string, t: TodoSquares | undefined) =>
+    total - (width(h) + width(sep) + width(right) + width(hintPart) + 2 + todosWidth(t))
+  // A narrow terminal drops the count first and then the squares.
+  let todos = i.todos && todoSquares(i.todos)
+  if (todos && free(head, todos) < Math.min(MIN_DESCRIPTION_FOR_LABEL, width(i.description))) todos = { ...todos, count: '' }
+  if (todos && free(head, todos) < 0) todos = undefined
+  const roomFor = (h: string) => Math.max(0, free(h, todos))
   const labelled = i.model && i.accountLabel ? `${head} (${i.accountLabel})` : head
   if (labelled !== head && roomFor(labelled) >= Math.min(MIN_DESCRIPTION_FOR_LABEL, width(i.description))) head = labelled
   const description = truncate(i.description, roomFor(head))
-  const used = width(head) + width(sep) + width(description) + width(right) + width(hintPart)
+  const used = width(head) + width(sep) + width(description) + todosWidth(todos) + width(right) + width(hintPart)
   const gap = ' '.repeat(Math.max(2, total - used))
-  return { head, description: sep + description, gap, right: right + hintPart, hint: hintPart }
+  return { head, description: sep + description, gap, todos, right: right + hintPart, hint: hintPart }
 }

@@ -10,6 +10,7 @@ import { c as _c } from "react/compiler-runtime";
 import figures from 'figures';
 import * as React from 'react';
 import { BLACK_CIRCLE, PAUSE_ICON, PLAY_ICON } from '../constants/figures.js';
+import { useAgentTaskLists } from '../hooks/useAgentTaskLists.js';
 import { useTerminalSize } from '../hooks/useTerminalSize.js';
 import { stringWidth } from '../ink/stringWidth.js';
 import { Box, Text, wrapText } from '../ink.js';
@@ -18,7 +19,7 @@ import { enterTeammateView, exitTeammateView } from '../state/teammateViewHelper
 import { AGENT_PANEL_ENABLED, isPanelAgentTask, type LocalAgentTaskState } from '../tasks/LocalAgentTask/LocalAgentTask.js';
 import { formatDuration, formatNumber } from '../utils/format.js';
 import { evictTerminalTask } from '../utils/task/framework.js';
-import { agentModelSpec, layoutAgentRow } from './agentPanelRow.js';
+import { agentModelSpec, layoutAgentRow, type TodoProgress, todoProgress, type TodoSquares } from './agentPanelRow.js';
 import { sessionAccountId, tryRouteForModel } from '../services/api/accountRouting.js';
 import { getMultimodelProfile } from '../services/api/openai-compat/profiles.js';
 import { isTerminalStatus } from './tasks/taskStatusUtils.js';
@@ -69,12 +70,13 @@ export function CoordinatorTaskPanel(): React.ReactNode {
     for (const [n, id] of agentNameRegistry) inv.set(id, n);
     return inv;
   }, [agentNameRegistry]);
+  const taskLists = useAgentTaskLists(visibleTasks.map(t => t.id));
   if (visibleTasks.length === 0) {
     return null;
   }
   return <Box flexDirection="column" marginTop={1}>
       <MainLine isSelected={selectedIndex === 0} isViewed={viewingAgentTaskId === undefined} onClick={() => exitTeammateView(setAppState)} />
-      {visibleTasks.map((task, i) => <AgentLine key={task.id} task={task} name={nameByAgentId.get(task.id)} isSelected={selectedIndex === i + 1} isViewed={viewingAgentTaskId === task.id} onClick={() => enterTeammateView(task.id, setAppState)} />)}
+      {visibleTasks.map((task, i) => <AgentLine key={task.id} task={task} name={nameByAgentId.get(task.id)} todos={todoProgress(taskLists.get(task.id) ?? [])} isSelected={selectedIndex === i + 1} isViewed={viewingAgentTaskId === task.id} onClick={() => enterTeammateView(task.id, setAppState)} />)}
     </Box>;
 }
 
@@ -134,9 +136,22 @@ function MainLine(t0) {
   }
   return t5;
 }
+/** One square per step of the agent's list, before its time. */
+function Squares({
+  todos
+}: {
+  todos: TodoSquares;
+}) {
+  return <>
+      <Text color="success">{todos.done}</Text>
+      <Text color="claude">{todos.active}</Text>
+      {todos.pending}{todos.count}{'  '}
+    </>;
+}
 type AgentLineProps = {
   task: LocalAgentTaskState;
   name?: string;
+  todos?: TodoProgress;
   isSelected?: boolean;
   isViewed?: boolean;
   onClick?: () => void;
@@ -144,6 +159,7 @@ type AgentLineProps = {
 function AgentLine({
   task,
   name,
+  todos,
   isSelected,
   isViewed,
   onClick
@@ -174,12 +190,13 @@ function AgentLine({
     tokens: tokenCount !== undefined && tokenCount > 0 ? formatNumber(tokenCount) : undefined,
     receiving: !!task.progress?.lastActivity,
     queued: task.pendingMessages.length,
+    todos,
     columns
   }, stringWidth, (str, max) => wrapText(str, max, 'truncate-end'));
   const dim = !isSelected && !isViewed && !hover;
   const line = <Text dimColor={dim}>
       <Text bold={isViewed || !!isSelected}>{parts.head}</Text>
-      {parts.description}{parts.gap}{parts.right}
+      {parts.description}{parts.gap}{parts.todos && <Squares todos={parts.todos} />}{parts.right}
     </Text>;
   if (!onClick) return line;
   return <Box onClick={onClick} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>{line}</Box>;
