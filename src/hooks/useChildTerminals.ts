@@ -11,7 +11,7 @@ export type ChildTerminal = {
   alias: string
   account?: string
   startedAt: number
-  /** Step it is on; its folder when it is between steps. */
+  /** Step it is on, or the next one; its folder when none is left. */
   step: string
   todos: TodoProgress
 }
@@ -26,12 +26,16 @@ export function childTerminal(
 ): ChildTerminal | undefined {
   const todos = todoProgress(tasks)
   if (!peer.isChild || !todos) return undefined
+  const inOrder = [...tasks].sort((a, b) => Number(a.id) - Number(b.id))
+  const step =
+    inOrder.find(t => t.status === 'in_progress') ??
+    inOrder.find(t => t.status === 'pending')
   return {
     pid: peer.pid,
     alias: [peer.emoji, peer.alias ?? peer.name ?? `pid ${peer.pid}`].filter(Boolean).join(' '),
     account: peer.account,
     startedAt: peer.startedAt ?? Date.now(),
-    step: tasks.find(t => t.status === 'in_progress')?.subject ?? basename(peer.cwd ?? ''),
+    step: step?.subject ?? basename(peer.cwd ?? ''),
     todos,
   }
 }
