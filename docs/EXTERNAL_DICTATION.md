@@ -54,6 +54,10 @@ Espacios: se añade un espacio entre prefijo y bloque, entre `committed` e `inte
 
 El tecleo manual se detecta como en el dictado nativo: el dictado recuerda lo último que escribió en el prompt y, si el contenido ya es otro, hubo edición. Además el REPL lo comprueba tras cada cambio del prompt, así que lo tenue desaparece en el momento de teclear, sin esperar al siguiente `update`. Mover el cursor sin teclear no cuenta como edición.
 
+## Un mensaje de la persona entero: `prompt`
+
+`{"type":"prompt","text":"..."}` mete en la sesión algo que la persona ha respondido en otra app (el Presentador) como si lo hubiera tecleado y enviado aquí: se ve como un mensaje suyo, entra en la cola si el modelo está ocupado y nunca se toma por un comando. A diferencia de `end` con `submit`, no toca lo que ella tenga a medio escribir. Una sesión anterior a este cambio responde `unsupported type: prompt`.
+
 ## Elegir la sesión con el foco
 
 `status` devuelve:

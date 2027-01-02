@@ -9,6 +9,10 @@
  * `<cross-session-message from="...">`, which the receiver drains at its next
  * tool round (or starts a turn with, when idle).
  *
+ * `{"type":"prompt","text":"..."}` is something the person answered elsewhere
+ * (e.g. in the Presentador app): it is enqueued as their own prompt, as if typed
+ * here, without touching whatever they have half-written in the input box.
+ *
  * Same framing for the other request types: `control` (session settings, see
  * sessionConfig.ts) and `dictation` (an external process types into the prompt,
  * see externalDictation.ts and docs/EXTERNAL_DICTATION.md).
@@ -58,6 +62,9 @@ export type UdsInboundMessage = {
   /** El emisor es una sesión cyber (`CLAUDE_CYBER=1`); decide el canal del historial. */
   cyber?: boolean
 }
+
+/** Algo que la persona ha respondido en otra app: entra como un mensaje suyo, no como el de otra sesión. */
+export type UdsPromptRequest = { type: 'prompt'; text: string }
 
 /**
  * Petición de control: cambia un ajuste de esta sesión (ver sessionConfig.ts).
@@ -126,7 +133,7 @@ export function wrapCrossSessionMessage(msg: UdsInboundMessage): string {
 }
 
 /** Validate a decoded request; returns the message or an error string. */
-export function parseInboundRequest(raw: string): UdsInboundMessage | UdsControlRequest | DictationRequest | string {
+export function parseInboundRequest(raw: string): UdsInboundMessage | UdsPromptRequest | UdsControlRequest | DictationRequest | string {
   let data: unknown
   try {
     data = JSON.parse(raw)
@@ -140,10 +147,11 @@ export function parseInboundRequest(raw: string): UdsInboundMessage | UdsControl
     return { type: 'control', op: d.op, value: d.value, from: typeof d.from === 'string' ? d.from : undefined }
   }
   if (d.type === 'dictation') return parseDictationRequest(d)
-  if (d.type !== 'message') return `unsupported type: ${String(d.type)}`
+  if (d.type !== 'message' && d.type !== 'prompt') return `unsupported type: ${String(d.type)}`
   if (typeof d.text !== 'string' || d.text.trim().length === 0) {
     return 'text must be a non-empty string'
   }
+  if (d.type === 'prompt') return { type: 'prompt', text: d.text }
   return {
     type: 'message',
     text: d.text,
@@ -184,6 +192,12 @@ export function deliverInboundMessage(msg: UdsInboundMessage): void {
     origin: { kind: 'peer', from: msg.from },
     skipSlashCommands: true,
   } as Parameters<typeof enqueue>[0])
+  onEnqueue?.()
+}
+
+/** Lo mismo que si la persona lo hubiera tecleado y enviado aquí, salvo que nunca se toma por un comando. */
+export function deliverPersonPrompt(text: string): void {
+  enqueue({ mode: 'prompt', value: text, priority: 'next', skipSlashCommands: true })
   onEnqueue?.()
 }
 
@@ -265,6 +279,11 @@ function handleConnection(conn: Socket): void {
     }
     if (parsed.type === 'control') {
       handleControlRequest(parsed).then(reply, e => reply({ ok: false, error: errorMessage(e) }))
+      return
+    }
+    if (parsed.type === 'prompt') {
+      deliverPersonPrompt(parsed.text)
+      reply({ ok: true })
       return
     }
     try {
