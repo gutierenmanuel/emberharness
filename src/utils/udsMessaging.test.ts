@@ -312,6 +312,33 @@ describe('dictado externo por el socket', () => {
     }
   })
 
+  test('prompt entra como un mensaje de la persona y no toca lo que tenga a medio escribir', async () => {
+    const sock = getUdsMessagingSocketPath()!
+    let input = 'a medias'
+    externalDictation.registerHost({
+      getInput: () => input,
+      getCursor: () => input.length,
+      setInputWithCursor: v => {
+        input = v
+      },
+      isIdle: () => true,
+    })
+    clearCommandQueue()
+    try {
+      expect(await send(sock, { type: 'prompt', text: '/vale, mándalo' })).toEqual({ ok: true })
+      expect(await send(sock, { type: 'prompt', text: ' ' })).toMatchObject({ ok: false })
+      const cola = getCommandQueueSnapshot()
+      expect(cola).toHaveLength(1)
+      expect(cola[0]).toMatchObject({ mode: 'prompt', value: '/vale, mándalo', skipSlashCommands: true })
+      expect(cola[0]!.isMeta).toBeUndefined()
+      expect(cola[0]!.origin).toBeUndefined()
+      expect(input).toBe('a medias')
+    } finally {
+      clearCommandQueue()
+      externalDictation.registerHost(null)
+    }
+  })
+
   test('FNHARNESS_DICTATION=0 lo desactiva', async () => {
     const sock = getUdsMessagingSocketPath()!
     process.env.FNHARNESS_DICTATION = '0'
